@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.3'
+VERSION = '0.5.4'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -720,6 +720,79 @@ def holders_of(world, items):
     return links
 
 
+# Things a script or an answer makes appear (PlaceAtPC, PlaceAtMe, PlaceItem, PlaceItemCell): where they turn up,
+# for those placed nowhere. New Ilunibi's Vile Creature, which carries the Saint's soul, appears behind you when you
+# pick up the Sixth House Goblet in Soul's Slumber.
+SPAWN_RE = re.compile(r'(?:' + ID + r'\s*->\s*)?\b(placeatpc|placeatme|placeitemcell|placeitem)\b\s*,?\s*' + ID
+                      + r'((?:\s*,?\s*(?:"[^"]*"|-?[\d\.]+))*)', re.I)
+ARG_RE = re.compile(r'"([^"]*)"|(-?[\d\.]+)')
+
+
+def spawns_in(text):
+    """(object placed, who places it: an explicit reference or None for the script's own, place) for each Place*
+    line; place is ('near', None) or ('at', cell name or None for the placer's, (x, y, z))."""
+    out = []
+    for raw in text.splitlines():
+        line = strip_comment(raw)
+        for m in SPAWN_RE.finditer(line):
+            g = m.groups()
+            ref = pick(g[0], g[1]).lower() or None
+            verb = g[2].lower()
+            oid = pick(g[3], g[4]).lower()
+            args = [x for x in ARG_RE.findall(g[5] or '')]
+            if not oid:
+                continue
+            if verb in ('placeatpc', 'placeatme'):
+                out.append((oid, ref, ('near', None)))
+            elif verb == 'placeitemcell' and len(args) >= 4 and args[0][0] and all(a[1] for a in args[1:4]):
+                out.append((oid, None, ('at', args[0][0], tuple(float(a[1]) for a in args[1:4]))))
+            elif verb == 'placeitem' and len(args) >= 3 and all(a[1] for a in args[0:3]):
+                out.append((oid, ref, ('at', None, tuple(float(a[1]) for a in args[0:3]))))
+    return out
+
+
+def spawn_sources(world, ids):
+    """id -> [(placer id, place)] for the ids in `ids`: the placer is the object whose script places it (or the
+    reference the line names, or the one speaking the answer). '#' as the placer: the place is named in full."""
+    found = getattr(world, 'spawns', None)
+    if found is None:
+        found = {}
+        by_script = {}
+        for oid, o in world.objects.items():
+            if o.get('script'):
+                by_script.setdefault(o['script'], []).append(oid)
+
+        def note(oid, placer, place):
+            if placer and placer != 'player':
+                lst = found.setdefault(oid, [])
+                if (placer, place) not in lst:
+                    lst.append((placer, place))
+
+        for sid, text in world.scripts.items():
+            if 'place' not in text.lower():
+                continue
+            for oid, ref, place in spawns_in(text):
+                if place[0] == 'at' and place[1]:
+                    note(oid, '#', place)
+                elif ref and ref != 'player':
+                    note(oid, ref, place)
+                else:
+                    for h in by_script.get(sid, []):
+                        note(oid, h, place)
+        for d in world.dials.values():
+            for info in d['infos'].values():
+                res = info.get('result')
+                if not res or 'place' not in res.lower():
+                    continue
+                for oid, ref, place in spawns_in(res):
+                    if place[0] == 'at' and place[1]:
+                        note(oid, '#', place)
+                    else:
+                        note(oid, ref if ref and ref != 'player' else info.get('actor'), place)
+        world.spawns = found
+    return {oid: found[oid] for oid in ids if oid in found}
+
+
 def write_output(world, quests, out_dir, files):
     os.makedirs(out_dir, exist_ok=True)
     qout = {}
@@ -758,10 +831,26 @@ def write_output(world, quests, out_dir, files):
                 p['grid'] = [cell[0], cell[1]]
             lst.append(p)
     oout = {}
-    for oid in ids | {h for hs in links.values() for h in hs}:
+    wanted = ids | {h for hs in links.values() for h in hs}
+    spawned = spawn_sources(world, wanted)
+    for oid in wanted:
         e = {}
         if oid in placed:
             e['positions'] = placed[oid]
+        elif oid in spawned:
+            # placed nowhere: where whatever places it is (or the place the line names)
+            ps = []
+            for placer, place in spawned[oid]:
+                if place[0] == 'at' and place[1]:
+                    ps.append({'pos': [round(v, 2) for v in place[2]], 'name': place[1]})
+                    continue
+                for p in placed.get(placer, []):
+                    q = dict(p)
+                    if place[0] == 'at':
+                        q['pos'] = [round(v, 2) for v in place[2]]
+                    ps.append(q)
+            if ps:
+                e['positions'] = ps[:8]
         if oid in links:
             e['links'] = [[h, 1.0] for h in links[oid][:6]]
         if e:
@@ -865,6 +954,8 @@ def main(argv=None):
     for hs in holders_of(world, items).values():
         wanted.update(hs)
     wanted.update(world.travel)  # where the travel services stand
+    for placers in spawn_sources(world, set(wanted)).values():  # what makes those placed nowhere appear
+        wanted.update(p for p, _ in placers if p != '#')
     t1 = time.time()
     for i, (c, p) in enumerate(order):
         world.read_cells(i, p, masters[c], wanted)
