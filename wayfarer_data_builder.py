@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.5'
+VERSION = '0.5.6'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -221,6 +221,10 @@ class World:
                         info['actor'] = zstr(sdata).lower()
                     elif sname == b'FNAM':
                         info['faction'] = zstr(sdata).lower()
+                    elif sname == b'CNAM':
+                        info['class'] = zstr(sdata).lower()
+                    elif sname == b'RNAM':
+                        info['race'] = zstr(sdata).lower()
                     elif sname == b'ANAM':
                         info['cell'] = zstr(sdata)
                     elif sname == b'NAME':
@@ -486,6 +490,18 @@ def info_requirements(world, dial, info):
     if info.get('actor'):
         act = {'type': 'ACT', 'operator': 48, 'variable': topic, 'object': info['actor']}
         reqs.append(act)
+    else:
+        # Said by anyone who fits: a guard in the Redoran Prison Cells, a bookseller in Vivec, any member of a faction.
+        # The step is to ask someone like that, wherever the response says (a cell, or the start of one's name).
+        who = {}
+        for key in ('cell', 'class', 'faction', 'race'):
+            v = info.get(key)
+            if v and v.lower() != 'ffff':
+                who[key] = v
+        if who:
+            ask = {'type': 'ASK', 'operator': 48, 'variable': topic}
+            ask.update(who)
+            reqs.append(ask)
     for c in info['conds']:
         if c['kind'] == '1' and c['func'] == '50' and act is not None:
             act['choice'] = int(c.get('value', 0))  # an answer to a question the speaker asked ("Choice")
@@ -704,7 +720,7 @@ def link_stages(quests):
                     st['next'] = [st['nextIndex']]
 
 
-OBJECTIVE_TYPES = ('ACT', 'DX', 'IX', 'DIS', 'PCL')
+OBJECTIVE_TYPES = ('ACT', 'DX', 'IX', 'DIS', 'PCL', 'ASK')
 
 
 def direct(block):

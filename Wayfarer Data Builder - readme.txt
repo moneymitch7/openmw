@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.5
+Wayfarer Data Builder 0.5.6
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -19,6 +19,11 @@ Run it again after adding or removing mods that have quests.
 From 0.5 it also writes travel.yaml: the travel services (boats, silt striders, airships, guild guides), where each
 stands and where it goes. Wayfarer's Journal 0.7 or newer uses it to point the way to places no door leads to, such
 as Tel Eurus (reached by airship). Run it again once to get it.
+
+From 0.5.6, a step taken by speaking to anyone who fits rather than someone by name (a guard in the Redoran Prison
+Cells, a bookseller in Vivec, any member of a faction) is kept, with the place, class, faction and race the response
+asks for; Wayfarer's Journal 0.7.17 or newer shows it as "Ask a Tribunal Temple guard about Jiub". Older versions of
+the journal leave such steps out, as before.
 
 From 0.5.5, when the only steps the quest data names after a stage are ways to end the quest (someone dead, the
 job turned down), the journal also gets the step a script or a conversation takes the quest on by: taking Sendus
