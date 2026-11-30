@@ -5,6 +5,7 @@
 #include <string>
 
 #include <osg/ClipControl>
+#include <osg/ComputeBoundsVisitor>
 #include <osg/CullFace>
 #include <osg/Depth>
 #include <osg/Image>
@@ -161,6 +162,18 @@ namespace SceneUtil
             unsigned int mStillMask;
             unsigned int mObjectMask;
         };
+
+        // Whether @a position is above the top of what @a node draws in the lamps' faces (its geometry, not its
+        // particles or hidden parts). The node's parents carry no transform (a cell's root), so its box is in world
+        // space.
+        bool isAbove(osg::Node& node, const osg::Vec3f& position)
+        {
+            osg::ComputeBoundsVisitor bounds;
+            bounds.setTraversalMask(node.getNodeMask());
+            node.accept(bounds);
+            const osg::BoundingBox& box = bounds.getBoundingBox();
+            return box.valid() && position.z() > box.zMax();
+        }
 
         osg::ref_ptr<osg::Texture2DArray> makeFaceTexture(int resolution, std::size_t lamps)
         {
@@ -574,7 +587,12 @@ namespace SceneUtil
                     node = node->getParent(0);
                     if (node->getNodeMask() != ~0u && (node->getNodeMask() & mObjectMask) != 0)
                     {
-                        free->mOwner = node;
+                        // A light above the whole of its object (a brazier's fire over its bowl and stand, a candle's
+                        // flame over its stick) lets the object shade itself: the bowl's inside shades its outside and
+                        // the stand. Anywhere else (in a lantern, a sconce's cage, the flame of a candle mesh, at the
+                        // foot of a model that never placed it) the object is left out of its faces, as before.
+                        if (!isAbove(*node, candidates[i].mPosition))
+                            free->mOwner = node;
                         break;
                     }
                 }

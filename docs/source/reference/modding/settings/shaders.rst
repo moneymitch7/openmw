@@ -290,9 +290,10 @@ Shaders Settings
    :default: false
 
    With :ref:`lamp shadows`, the objects in the room cast the lamps' shadows too: the cups, books and bottles on a
-   table, chests, other lamps (not a lamp's own candlestick or lantern frame). They are drawn once per lamp, like the
-   walls, and again around one that is taken, dropped or moved. It costs the GPU more when a lamp's shadows are drawn
-   (as it comes into the room), nothing afterwards.
+   table, chests, other lamps. A lamp's own object casts only when its light sits above the whole of it (a brazier's
+   bowl shades its stand); a lantern's frame or a candlestick around or beside the flame doesn't. They are drawn once
+   per lamp, like the walls, and again around one that is taken, dropped or moved. It costs the GPU more when a lamp's
+   shadows are drawn (as it comes into the room), nothing afterwards.
 
 .. omw-setting::
    :title: lamp shadow live lamps
