@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.4'
+VERSION = '0.5.5'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -632,6 +632,12 @@ def _other_answer(a, b):
     return wa is not None and wa == wb
 
 
+def _conversations(st):
+    """The people and topics a stage is reached by speaking of."""
+    return {(r.get('object'), (r.get('variable') or '').lower())
+            for blk in st['requirements'] for r in blk if r.get('type') == 'ACT'}
+
+
 def link_stages(quests):
     """The stages that can follow each stage (next) and the one to head for (nextIndex)."""
     for qid, q in quests.items():
@@ -665,6 +671,24 @@ def link_stages(quests):
                             for blk in stages[t]['requirements']):
                         on = t
                         nxt = sorted(nxt + [t])
+                        break
+            if nxt and not on and not st.get('finished') and all(stages[t].get('finished') for t in nxt) and not any(
+                    any(holds(blk, qid, s) for blk in stages[t]['requirements']) for t in nxt):
+                # Only ways to end it follow, none of them naming this stage (Sendus Sathis dead, the job turned down,
+                # Assantus Hansar dead): the step that moves it on is one a script or a conversation takes without
+                # naming a stage either (taking Sendus his food, curing Assantus). The first such stage above, if it
+                # has a step of its own; not another answer in a conversation an ending already has (Tynachos told
+                # of the soul or of failing to get it: the same "speak with" either way).
+                endings = set()
+                for t in nxt:
+                    endings |= _conversations(stages[t])
+                for t in idxs:
+                    if t > s and not stages[t].get('finished') and stages[t]['requirements'] and all(
+                            holds(blk, qid, s) is None for blk in stages[t]['requirements']):
+                        if any(direct(blk) for blk in stages[t]['requirements']) \
+                                and not (_conversations(stages[t]) & endings):
+                            on = t
+                            nxt = sorted(nxt + [t])
                         break
             if nxt:
                 st['next'] = nxt
