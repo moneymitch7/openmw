@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.6'
+VERSION = '0.5.7'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -471,6 +471,55 @@ def script_sources(text, owner):
     return out
 
 
+CHOICE_LINE_RE = re.compile(r'(?:^|[\s;>])choice\b([^\r\n]*)', re.IGNORECASE)
+CHOICE_NUM_RE = re.compile(r'"[^"]*"\s*,?\s*(-?\d+)')
+
+
+def _choice_of(info):
+    for c in info['conds']:
+        if c['kind'] == '1' and c['func'] == '50':
+            return int(c.get('value', 0))
+    return None
+
+
+def choice_paths(dial):
+    """For each response given as an answer (a "Choice" condition), the answers that lead to it back up the
+    conversation: {(the response that asked, the answer number), ...}. Asked by a response of the same speaker (or
+    of anyone) on the same topic. Worked out once per topic."""
+    paths = dial.get('_paths')
+    if paths is not None:
+        return paths
+    offers = {}
+    for iid, info in dial['infos'].items():
+        for m in CHOICE_LINE_RE.finditer(info.get('result') or ''):
+            for n in CHOICE_NUM_RE.findall(m.group(1)):
+                offers.setdefault((info.get('actor') or '', int(n)), []).append(iid)
+    paths = {}
+
+    def path(iid, depth):
+        if iid in paths:
+            return paths[iid]
+        paths[iid] = frozenset()
+        info = dial['infos'][iid]
+        n = _choice_of(info)
+        if n is None or depth > 16:
+            return paths[iid]
+        actor = info.get('actor') or ''
+        askers = offers.get((actor, n)) or (offers.get(('', n)) if actor else None) or []
+        out = set()
+        for asker in askers:
+            if asker != iid:
+                out.add((asker, n))
+                out |= path(asker, depth + 1)
+        paths[iid] = frozenset(out)
+        return paths[iid]
+
+    for iid in dial['infos']:
+        path(iid, 0)
+    dial['_paths'] = paths
+    return paths
+
+
 def info_requirements(world, dial, info):
     """A dialogue response's requirements: who says it, about what, and its conditions."""
     reqs = []
@@ -505,6 +554,9 @@ def info_requirements(world, dial, info):
     for c in info['conds']:
         if c['kind'] == '1' and c['func'] == '50' and act is not None:
             act['choice'] = int(c.get('value', 0))  # an answer to a question the speaker asked ("Choice")
+            p = choice_paths(dial).get(info.get('id'))
+            if p:
+                act['path'] = sorted(p)  # (worked with while linking stages; not written out)
     return reqs
 
 
@@ -630,6 +682,11 @@ def build(world):
     drop_other_quests_deaths(quests)
 
     link_stages(quests)
+    for q in quests.values():
+        for st in q['stages'].values():
+            for block in st['requirements']:
+                for r in block:
+                    r.pop('path', None)
     return quests
 
 
@@ -646,6 +703,35 @@ def _other_answer(a, b):
         return out or None
     wa, wb = ways(a), ways(b)
     return wa is not None and wa == wb
+
+
+def _answer_paths(st):
+    """For a stage reached only by answering questions, each way's answers back up the conversation (see
+    choice_paths); None if any way isn't one."""
+    out = []
+    for block in st['requirements']:
+        acts = [r for r in block if r.get('type') == 'ACT']
+        if len(acts) != 1 or 'choice' not in acts[0] or not acts[0].get('path'):
+            return None
+        out.append(acts[0]['path'])
+    return out or None
+
+
+def _sibling_answers(a, b):
+    """Are two stages reached by different answers to the same question somewhere up one conversation (Raryn Ulvel:
+    "I accept your offer" or "this is my duty alone", then "Continue"), so that having taken one, the other can't
+    follow? Not two steps of one conversation (Vivec's questions one after another): those share their answers."""
+    pa, pb = _answer_paths(a), _answer_paths(b)
+    if not pa or not pb:
+        return False
+
+    def clash(x, y):
+        took = {}
+        for offer, n in x:
+            took.setdefault(offer, set()).add(n)
+        return any(offer in took and n not in took[offer] for offer, n in y)
+
+    return all(clash(x, y) for x in pa for y in pb)
 
 
 def _conversations(st):
@@ -701,6 +787,10 @@ def link_stages(quests):
                 for t in idxs:
                     if t > s and not stages[t].get('finished') and stages[t]['requirements'] and all(
                             holds(blk, qid, s) is None for blk in stages[t]['requirements']):
+                        if _sibling_answers(stages[t], st):
+                            # another answer to the question that led here (Raryn Ulvel sent away, or taken along
+                            # into Mamaea: having sent him away, he is gone, and going with him is not what's next)
+                            continue
                         if any(direct(blk) for blk in stages[t]['requirements']) \
                                 and not (_conversations(stages[t]) & endings):
                             on = t
