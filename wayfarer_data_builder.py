@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.10'
+VERSION = '0.5.11'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -993,6 +993,59 @@ def spawn_sources(world, ids):
     return {oid: found[oid] for oid in ids if oid in found}
 
 
+# Someone a script or an answer moves (PositionCell, Position): where they go. Caius Cosades's orders move Mehra Milo
+# from the Hall of Wisdom to a cell in the Ministry of Truth; the journal looks for her there as well.
+MOVE_RE = re.compile(ID + r'\s*->\s*\b(positioncell|position)\b((?:\s*,?\s*(?:"[^"]*"|-?[\d\.]+))*)', re.I)
+
+
+def moves_in(text):
+    """(who, cell name or None for outside, (x, y, z)) for each "X->PositionCell" / "X->Position" line."""
+    out = []
+    for raw in text.splitlines():
+        line = strip_comment(raw)
+        for m in MOVE_RE.finditer(line):
+            g = m.groups()
+            who = pick(g[0], g[1]).lower()
+            if not who or who == 'player':
+                continue
+            args = ARG_RE.findall(g[3] or '')
+            nums = [float(a[1]) for a in args if a[1]]
+            if len(nums) < 3:
+                continue
+            if g[2].lower() == 'positioncell':
+                cells = [a[0] for a in args if a[0]]
+                if not cells:
+                    continue
+                out.append((who, cells[0], tuple(nums[:3])))
+            else:
+                out.append((who, None, tuple(nums[:3])))
+    return out
+
+
+def move_targets(world):
+    """id -> [(cell name or None, (x, y, z))]: everywhere scripts and answers move someone to."""
+    found = getattr(world, 'moves', None)
+    if found is None:
+        found = {}
+
+        def note(who, cell, pos):
+            lst = found.setdefault(who, [])
+            if (cell, pos) not in lst:
+                lst.append((cell, pos))
+
+        texts = [t for t in world.scripts.values() if 'position' in t.lower()]
+        for d in world.dials.values():
+            for info in d['infos'].values():
+                res = info.get('result')
+                if res and 'position' in res.lower():
+                    texts.append(res)
+        for text in texts:
+            for who, cell, pos in moves_in(text):
+                note(who, cell, pos)
+        world.moves = found
+    return found
+
+
 def write_output(world, quests, out_dir, files):
     os.makedirs(out_dir, exist_ok=True)
     qout = {}
@@ -1033,10 +1086,23 @@ def write_output(world, quests, out_dir, files):
     oout = {}
     wanted = ids | {h for hs in links.values() for h in hs}
     spawned = spawn_sources(world, wanted)
+    moves = move_targets(world)
     for oid in wanted:
         e = {}
         if oid in placed:
             e['positions'] = placed[oid]
+            if oid in moves and world.objects.get(oid, {}).get('type') in ('NPC_', 'CREA'):
+                # where a script or an answer moves them to, marked 'moved': the journal looks for them there too
+                ps = list(placed[oid][:6])
+                for cell, pos in moves[oid][:3]:
+                    p = {'pos': [round(v, 2) for v in pos], 'moved': True}
+                    if cell:
+                        p['name'] = cell
+                    else:
+                        p['grid'] = [int(pos[0] // 8192), int(pos[1] // 8192)]
+                    if p not in ps:
+                        ps.append(p)
+                e['positions'] = ps[:8]
         elif oid in spawned:
             # placed nowhere: where whatever places it is (or the place the line names)
             ps = []
