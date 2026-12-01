@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.8'
+VERSION = '0.5.9'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -557,7 +557,34 @@ def info_requirements(world, dial, info):
             p = choice_paths(dial).get(info.get('id'))
             if p:
                 act['path'] = sorted(p)  # (worked with while linking stages; not written out)
+                reqs.extend(_askers_items(dial, info, p, reqs))
     return reqs
+
+
+def _askers_items(dial, info, path, reqs):
+    """The items an answer's question asked the player to have: Uvoo Llaren asks "Will you hand it over?" only to
+    someone carrying the Hair Shirt of St. Aralor, and the answer that sets the stage doesn't repeat the condition.
+    Those every response that asked this question requires (and the answer doesn't already)."""
+    n = _choice_of(info)
+    askers = [dial['infos'].get(a) for a, k in path if k == n]
+    askers = [a for a in askers if a is not None]
+    if not askers:
+        return []
+
+    def items(i):
+        return {(c['name'].lower(), c.get('op') or '0', float(c.get('value', 0)))
+                for c in i['conds'] if c['kind'] == '5'}
+
+    common = set.intersection(*(items(a) for a in askers))
+    have = {(r['variable'], r['operator'], r['value']) for r in reqs if r.get('type') == 'IX'}
+    out = []
+    for name, op, val in sorted(common):
+        opn = ord(op) if '0' <= op <= '5' else 48
+        if (name, opn, val) not in have:
+            # 'asked': the step's own item, not another route's (see direct); not written out
+            out.append({'type': 'IX', 'operator': opn, 'value': val, 'variable': name, 'object': 'player',
+                        'asked': True})
+    return out
 
 
 def result_stages(result):
@@ -687,6 +714,7 @@ def build(world):
             for block in st['requirements']:
                 for r in block:
                     r.pop('path', None)
+                    r.pop('asked', None)
     return quests
 
 
@@ -847,7 +875,8 @@ def direct(block):
     for r in block:
         if r.get('type') == 'JX':
             return False
-        if r.get('type') == 'IX' and r.get('object') == 'player' and any(x.get('type') == 'ACT' for x in block):
+        if r.get('type') == 'IX' and r.get('object') == 'player' and not r.get('asked') and any(
+                x.get('type') == 'ACT' for x in block):
             # "talk to X once you have the item": the item comes from somewhere else first
             return False
     return True

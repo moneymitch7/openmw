@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.8
+Wayfarer Data Builder 0.5.9
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -19,6 +19,10 @@ Run it again after adding or removing mods that have quests.
 From 0.5 it also writes travel.yaml: the travel services (boats, silt striders, airships, guild guides), where each
 stands and where it goes. Wayfarer's Journal 0.7 or newer uses it to point the way to places no door leads to, such
 as Tel Eurus (reached by airship). Run it again once to get it.
+
+From 0.5.9, when someone only asks for an item once you are carrying it ("Will you hand it over?") and your
+answer moves the quest on, the journal says to find that item first: "The Hair Shirt of St. Aralor" now says to get
+the Hair Shirt (and where it is) before speaking with Uvoo Llaren, instead of only to speak with him.
 
 From 0.5.8, a quest that only records things as they happen (Patch for Purists' "The Citadels of the Sixth House",
 noting each Sixth House lieutenant you kill) gets no next step: having killed Dagoth Araynys, it no longer says to go
