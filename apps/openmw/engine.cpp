@@ -131,9 +131,35 @@ namespace
     };
     GpuMemory sGpuMemory;
 
-    // Lua's memory, read at the start of each frame while the Lua state is idle (between its collection and the
-    // frame's scripts), for the performance log
-    std::atomic<std::uint64_t> sLuaMemoryBytes{ 0 };
+    // Set by the main thread when the player arrives in a new area: the draw thread then frees every graphics object
+    // OSG has been told to delete (normally it frees a few milliseconds' worth a frame), and once more 10 seconds later
+    // when the caches have let go of the area left behind, logging what each pass freed. A test of whether video memory
+    // that keeps growing over a session is held by OSG or by the driver.
+    std::atomic<bool> sGlFlushRequested{ false };
+
+    // OSG keeps its GPU object managers in a map keyed by type_info pointers. On Windows each DLL has its own type_info
+    // for a class, so osg::get<T>() from here finds nothing and adds an empty manager of its own; the real ones (made
+    // inside OSG's DLL) are found by type instead.
+    struct ContextDataAccess : osg::ContextData
+    {
+        template <class T>
+        static T* find(unsigned int contextId)
+        {
+            osg::ContextData* data = osg::getContextData(contextId);
+            if (data == nullptr)
+                return nullptr;
+            ManagerMap& managers = data->*(&ContextDataAccess::_managerMap);
+            T* ours = nullptr;
+            for (auto& [type, manager] : managers)
+                if (T* found = dynamic_cast<T*>(manager.get()))
+                {
+                    if (type != &typeid(T))
+                        return found;
+                    ours = found;
+                }
+            return ours;
+        }
+    };
 
     class GpuMemoryProbe : public osg::GraphicsOperation
     {
@@ -146,9 +172,56 @@ namespace
 
         void operator()(osg::GraphicsContext* context) override
         {
-            if (mFrames++ % 30 != 0 || context == nullptr || context->getState() == nullptr)
+            if (context == nullptr || context->getState() == nullptr)
                 return;
             const unsigned int contextId = context->getState()->getContextID();
+            const osg::Timer* timer = osg::Timer::instance();
+            const double now = timer->time_s();
+            if (sGlFlushRequested.exchange(false))
+            {
+                flush(contextId, "after arriving");
+                mSecondFlushAt = now + 10.0;
+            }
+            else if (mSecondFlushAt > 0 && now >= mSecondFlushAt)
+            {
+                mSecondFlushAt = 0;
+                flush(contextId, "10 s after arriving");
+            }
+            if (mFrames++ % 30 != 0)
+                return;
+            sample(contextId);
+        }
+
+    private:
+        struct Sample
+        {
+            int mFreeMb = -1;
+            unsigned int mTextures = 0;
+            unsigned int mOrphans = 0;
+            std::int64_t mTextureBytes = 0;
+            unsigned int mBuffers = 0;
+            unsigned int mOrphanedBuffers = 0;
+            std::int64_t mBufferBytes = 0;
+        };
+
+        // OSG counts pool sizes in 32 bits, which wrap past 4 GB: follow the changes instead, which are small between
+        // two reads.
+        static std::int64_t widen(unsigned int value, unsigned int& last, std::int64_t& total, bool& started)
+        {
+            if (!started)
+            {
+                started = true;
+                total = value;
+            }
+            else
+                total += static_cast<std::int32_t>(value - last);
+            last = value;
+            return total;
+        }
+
+        Sample read(unsigned int contextId)
+        {
+            Sample result;
             if (!mChecked)
             {
                 mChecked = true;
@@ -161,8 +234,8 @@ namespace
                 // largest auxiliary block, all in KB.
                 GLint values[4] = { -1, -1, -1, -1 };
                 glGetIntegerv(0x87FC, values);
-                sGpuMemory.mFreeMb = values[0] >= 0 ? values[0] / 1024 : -1;
-                sGpuMemory.mOtherMb = values[2] >= 0 ? values[2] / 1024 : -1;
+                result.mFreeMb = values[0] >= 0 ? values[0] / 1024 : -1;
+                mOtherMb = values[2] >= 0 ? values[2] / 1024 : -1;
             }
             else if (mNvx)
             {
@@ -170,27 +243,68 @@ namespace
                 GLint evicted = -1;
                 glGetIntegerv(0x9049, &available); // GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX, KB
                 glGetIntegerv(0x904B, &evicted); // GL_GPU_MEMORY_INFO_EVICTED_MEMORY_NVX, KB
-                sGpuMemory.mFreeMb = available >= 0 ? available / 1024 : -1;
-                sGpuMemory.mOtherMb = evicted >= 0 ? evicted / 1024 : -1;
+                result.mFreeMb = available >= 0 ? available / 1024 : -1;
+                mOtherMb = evicted >= 0 ? evicted / 1024 : -1;
             }
-            if (osg::TextureObjectManager* textures = osg::get<osg::TextureObjectManager>(contextId))
+            if (osg::TextureObjectManager* textures = ContextDataAccess::find<osg::TextureObjectManager>(contextId))
             {
-                sGpuMemory.mTextureObjects = static_cast<int>(textures->getNumberActiveTextureObjects());
-                sGpuMemory.mOrphanedTextureObjects = static_cast<int>(textures->getNumberOrphanedTextureObjects());
-                sGpuMemory.mTexturePoolMb = static_cast<int>(textures->getCurrTexturePoolSize() / (1024 * 1024));
+                result.mTextures = textures->getNumberActiveTextureObjects();
+                result.mOrphans = textures->getNumberOrphanedTextureObjects();
+                result.mTextureBytes
+                    = widen(textures->getCurrTexturePoolSize(), mLastTexturePool, mTexturePool, mTexturePoolStarted);
             }
-            if (osg::GLBufferObjectManager* buffers = osg::get<osg::GLBufferObjectManager>(contextId))
+            if (osg::GLBufferObjectManager* buffers = ContextDataAccess::find<osg::GLBufferObjectManager>(contextId))
             {
-                sGpuMemory.mBufferPoolMb = static_cast<int>(buffers->getCurrGLBufferObjectPoolSize() / (1024 * 1024));
-                sGpuMemory.mBufferObjects = static_cast<int>(buffers->getNumberActiveGLBufferObjects());
+                result.mBuffers = buffers->getNumberActiveGLBufferObjects();
+                result.mOrphanedBuffers = buffers->getNumberOrphanedGLBufferObjects();
+                result.mBufferBytes = widen(
+                    buffers->getCurrGLBufferObjectPoolSize(), mLastBufferPool, mBufferPool, mBufferPoolStarted);
             }
+            return result;
         }
 
-    private:
+        void sample(unsigned int contextId)
+        {
+            const Sample now = read(contextId);
+            sGpuMemory.mFreeMb = now.mFreeMb;
+            sGpuMemory.mOtherMb = mOtherMb;
+            sGpuMemory.mTextureObjects = static_cast<int>(now.mTextures);
+            sGpuMemory.mOrphanedTextureObjects = static_cast<int>(now.mOrphans);
+            sGpuMemory.mTexturePoolMb = static_cast<int>(now.mTextureBytes / (1024 * 1024));
+            sGpuMemory.mBufferPoolMb = static_cast<int>(now.mBufferBytes / (1024 * 1024));
+            sGpuMemory.mBufferObjects = static_cast<int>(now.mBuffers);
+        }
+
+        void flush(unsigned int contextId, const char* when)
+        {
+            const Sample before = read(contextId);
+            const osg::Timer_t start = osg::Timer::instance()->tick();
+            osg::flushAllDeletedGLObjects(contextId);
+            const double ms = osg::Timer::instance()->delta_m(start, osg::Timer::instance()->tick());
+            const Sample after = read(contextId);
+            constexpr std::int64_t mb = 1024 * 1024;
+            Log(Debug::Info) << "GL flush " << when << ": " << static_cast<int>(ms) << " ms, textures "
+                             << before.mTextures << " -> " << after.mTextures << " (released " << before.mOrphans
+                             << " -> " << after.mOrphans << ", " << before.mTextureBytes / mb << " -> "
+                             << after.mTextureBytes / mb << " MB), buffers " << before.mBuffers << " -> "
+                             << after.mBuffers << " (released " << before.mOrphanedBuffers << " -> "
+                             << after.mOrphanedBuffers << ", " << before.mBufferBytes / mb << " -> "
+                             << after.mBufferBytes / mb << " MB), free video memory " << before.mFreeMb << " -> "
+                             << after.mFreeMb << " MB";
+        }
+
         unsigned int mFrames = 0;
         bool mChecked = false;
         bool mAti = false;
         bool mNvx = false;
+        int mOtherMb = -1;
+        double mSecondFlushAt = 0;
+        unsigned int mLastTexturePool = 0;
+        std::int64_t mTexturePool = 0;
+        bool mTexturePoolStarted = false;
+        unsigned int mLastBufferPool = 0;
+        std::int64_t mBufferPool = 0;
+        bool mBufferPoolStarted = false;
     };
 
     // The hidden performance log ([General] performance log). Every frame's F3 profiler numbers are added up,
@@ -221,7 +335,7 @@ namespace
                 mFile << ',' << column.mHeading;
             mFile << ",vram free MB,vram other MB,gl textures,gl released textures,image MB,gl buffer MB,gl buffers"
                   << ",weather,next weather,weather change,game hour,ui textures,ui texture MB"
-                  << ",process commit MB,process ram MB,lua MB";
+                  << ",process commit MB,process ram MB,lua MB,gl texture MB";
             mFile << '\n';
             mFile.flush();
         }
@@ -319,6 +433,7 @@ namespace
             else
                 mFile << ",,";
             mFile << ',' << sLuaMemoryBytes.load(std::memory_order_relaxed) / (1024 * 1024);
+            mFile << ',' << sGpuMemory.mTexturePoolMb.load();
             mFile << '\n';
             mFile.flush();
 
@@ -685,6 +800,8 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
                         mScriptManager->getGlobalScripts().run();
                     }
 
+                    if (mWorld->getWorldScene().hasCellChanged())
+                        sGlFlushRequested = true;
                     mWorld->getWorldScene().markCellAsUnchanged();
                 }
 
