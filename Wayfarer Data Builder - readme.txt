@@ -1,5 +1,5 @@
-Wayfarer Data Builder 0.5.9
-===========================
+Wayfarer Data Builder 0.5.10
+============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
 about what, what to kill, what to get and where to go, and where those people and things are in the world. It reads
@@ -19,6 +19,10 @@ Run it again after adding or removing mods that have quests.
 From 0.5 it also writes travel.yaml: the travel services (boats, silt striders, airships, guild guides), where each
 stands and where it goes. Wayfarer's Journal 0.7 or newer uses it to point the way to places no door leads to, such
 as Tel Eurus (reached by airship). Run it again once to get it.
+
+From 0.5.10, that also works when the item is asked for a few lines before the answer that moves the quest on
+(Liternabi takes her amulet, then three "Continue"s later breaks the curse): "Legend of the Boots of Blinding
+Speed" now says to get the amulet from the kwama forager in Akimaes-Ilanipu Egg Mine first.
 
 From 0.5.9, when someone only asks for an item once you are carrying it ("Will you hand it over?") and your
 answer moves the quest on, the journal says to find that item first: "The Hair Shirt of St. Aralor" now says to get

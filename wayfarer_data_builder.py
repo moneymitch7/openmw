@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.9'
+VERSION = '0.5.10'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -495,6 +495,7 @@ def choice_paths(dial):
             for n in CHOICE_NUM_RE.findall(m.group(1)):
                 offers.setdefault((info.get('actor') or '', int(n)), []).append(iid)
     paths = {}
+    direct_askers = {}
 
     def path(iid, depth):
         if iid in paths:
@@ -506,6 +507,7 @@ def choice_paths(dial):
             return paths[iid]
         actor = info.get('actor') or ''
         askers = offers.get((actor, n)) or (offers.get(('', n)) if actor else None) or []
+        direct_askers[iid] = [a for a in askers if a != iid]
         out = set()
         for asker in askers:
             if asker != iid:
@@ -517,6 +519,7 @@ def choice_paths(dial):
     for iid in dial['infos']:
         path(iid, 0)
     dial['_paths'] = paths
+    dial['_askers'] = direct_askers
     return paths
 
 
@@ -564,21 +567,33 @@ def info_requirements(world, dial, info):
 def _askers_items(dial, info, path, reqs):
     """The items an answer's question asked the player to have: Uvoo Llaren asks "Will you hand it over?" only to
     someone carrying the Hair Shirt of St. Aralor, and the answer that sets the stage doesn't repeat the condition.
-    Those every response that asked this question requires (and the answer doesn't already)."""
-    n = _choice_of(info)
-    askers = [dial['infos'].get(a) for a, k in path if k == n]
-    askers = [a for a in askers if a is not None]
-    if not askers:
-        return []
+    Back up the conversation, through any "Continue" between (Liternabi takes her amulet, then three "Continue"s
+    later the answer that sets the stage): those every way of asking requires (and the answer doesn't already)."""
+    choice_paths(dial)
+    askers_of = dial.get('_askers') or {}
+    memo = dial.setdefault('_asked_items', {})
 
     def items(i):
         return {(c['name'].lower(), c.get('op') or '0', float(c.get('value', 0)))
                 for c in i['conds'] if c['kind'] == '5'}
 
-    common = set.intersection(*(items(a) for a in askers))
+    def asked(iid, depth):
+        if iid in memo:
+            return memo[iid]
+        memo[iid] = set()  # (a conversation going round in a circle asks for nothing more)
+        askers = [a for a in askers_of.get(iid, []) if a in dial['infos']]
+        if not askers or depth > 16:
+            return memo[iid]
+        out = None
+        for a in askers:
+            got = items(dial['infos'][a]) | asked(a, depth + 1)
+            out = got if out is None else out & got
+        memo[iid] = out or set()
+        return memo[iid]
+
     have = {(r['variable'], r['operator'], r['value']) for r in reqs if r.get('type') == 'IX'}
     out = []
-    for name, op, val in sorted(common):
+    for name, op, val in sorted(asked(info.get('id'), 0)):
         opn = ord(op) if '0' <= op <= '5' else 48
         if (name, opn, val) not in have:
             # 'asked': the step's own item, not another route's (see direct); not written out
