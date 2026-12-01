@@ -1,6 +1,7 @@
 set(OPENMW_SOURCES
     engine.cpp
     options.cpp
+    processmemory.cpp
 )
 
 set(OPENMW_RESOURCES
@@ -12,6 +13,7 @@ set(OPENMW_HEADERS
     doc.hpp
     engine.hpp
     options.hpp
+    processmemory.hpp
     profile.hpp
 )
 

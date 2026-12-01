@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cerrno>
 #include <chrono>
 #include <fstream>
@@ -107,6 +108,7 @@
 
 #include "mwstate/statemanagerimp.hpp"
 
+#include "processmemory.hpp"
 #include "profile.hpp"
 
 namespace
@@ -128,6 +130,10 @@ namespace
         std::atomic<int> mBufferObjects{ -1 };
     };
     GpuMemory sGpuMemory;
+
+    // Lua's memory, read at the start of each frame while the Lua state is idle (between its collection and the
+    // frame's scripts), for the performance log
+    std::atomic<std::uint64_t> sLuaMemoryBytes{ 0 };
 
     class GpuMemoryProbe : public osg::GraphicsOperation
     {
@@ -214,7 +220,8 @@ namespace
             for (const Column& column : mColumns)
                 mFile << ',' << column.mHeading;
             mFile << ",vram free MB,vram other MB,gl textures,gl released textures,image MB,gl buffer MB,gl buffers"
-                  << ",weather,next weather,weather change,game hour,ui textures,ui texture MB";
+                  << ",weather,next weather,weather change,game hour,ui textures,ui texture MB"
+                  << ",process commit MB,process ram MB,lua MB";
             mFile << '\n';
             mFile.flush();
         }
@@ -302,6 +309,16 @@ namespace
                 = dynamic_cast<MyGUIPlatform::RenderManager*>(MyGUI::RenderManager::getInstancePtr()))
                 renderManager->getTextureUsage(uiTextures, uiBytes);
             mFile << ',' << uiTextures << ',' << uiBytes / (1024 * 1024);
+            // The game's own memory: what it has reserved (RAM or page file: Task Manager's "Commit size") and what of
+            // it is in RAM now, and how much of that is Lua's. A reserve that keeps growing over a session while the
+            // rest holds steady is memory the game takes and never gives back.
+            std::size_t committed = 0;
+            std::size_t resident = 0;
+            if (OMW::getProcessMemory(committed, resident))
+                mFile << ',' << committed / (1024 * 1024) << ',' << resident / (1024 * 1024);
+            else
+                mFile << ",,";
+            mFile << ',' << sLuaMemoryBytes.load(std::memory_order_relaxed) / (1024 * 1024);
             mFile << '\n';
             mFile.flush();
 
@@ -609,6 +626,7 @@ bool OMW::Engine::frame(unsigned frameNumber, float frametime)
         // Input handling can run Lua (the menu key does), so the state
         // must not be collected from this point on.
         mLuaWorker->finishGc();
+        sLuaMemoryBytes.store(mLuaManager->getMemoryUsage(), std::memory_order_relaxed);
 
         // update input
         {

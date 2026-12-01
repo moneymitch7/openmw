@@ -193,6 +193,8 @@ namespace MWLua
         bool isProcessingInputEvents() const { return mProcessingInputEvents; }
 
         void reportStats(unsigned int frameNumber, Misc::FrameStats& stats) const;
+        // All Lua memory in use (every script, the engine's own Lua libraries), in bytes; only while no Lua is running
+        uint64_t getMemoryUsage() const { return mLua.getTotalMemoryUsage(); }
         std::string formatResourceUsageStats() const override;
 
         LuaUtil::InputAction::Registry& inputActions() { return mInputActions; }
