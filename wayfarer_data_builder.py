@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.7'
+VERSION = '0.5.8'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -740,9 +740,35 @@ def _conversations(st):
             for blk in st['requirements'] for r in blk if r.get('type') == 'ACT'}
 
 
+def _record_of_events(qid, q):
+    """A quest that only records things as they happen, in any order, rather than leading anywhere: every stage set
+    by a script on its own object (an ash vampire's death, picking up Keening), none of them waiting on the quest's
+    own progress. Patch for Purists' "The Citadels of the Sixth House" notes each Sixth House lieutenant killed; having
+    killed Dagoth Araynys, "Go to Keening" isn't what comes next."""
+    stages = [s for s in sorted(q['stages']) if s > 0]
+    if len(stages) < 3:
+        return False
+    seen = set()
+    for s in stages:
+        blocks = q['stages'][s]['requirements']
+        if not blocks:
+            return False
+        for block in blocks:
+            if not any(r.get('type') == 'SCR' for r in block) or any(
+                    r.get('type') == 'JX' and r.get('variable') == qid for r in block):
+                return False
+            objs = [r.get('variable') for r in block if r.get('type') in ('DIS', 'DX')]
+            if not objs or objs[0] in seen:
+                return False
+            seen.add(objs[0])
+    return True
+
+
 def link_stages(quests):
     """The stages that can follow each stage (next) and the one to head for (nextIndex)."""
     for qid, q in quests.items():
+        if _record_of_events(qid, q):
+            continue
         idxs = sorted(q['stages'])
         for i, s in enumerate(idxs):
             st = q['stages'][s]
