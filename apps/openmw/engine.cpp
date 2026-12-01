@@ -131,6 +131,10 @@ namespace
     };
     GpuMemory sGpuMemory;
 
+    // Lua's memory, read at the start of each frame while the Lua state is idle (between its collection and the
+    // frame's scripts), for the performance log
+    std::atomic<std::uint64_t> sLuaMemoryBytes{ 0 };
+
     // Set by the main thread when the player arrives in a new area: the draw thread then frees every graphics object
     // OSG has been told to delete (normally it frees a few milliseconds' worth a frame), and once more 10 seconds later
     // when the caches have let go of the area left behind, logging what each pass freed. A test of whether video memory
