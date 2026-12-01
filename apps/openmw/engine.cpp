@@ -63,6 +63,7 @@
 #include <components/loadinglistener/loadinglistener.hpp>
 
 #include <components/misc/frameratelimiter.hpp>
+#include <components/myguiplatform/myguirendermanager.hpp>
 
 #include <components/sceneutil/color.hpp>
 #include <components/sceneutil/depth.hpp>
@@ -213,7 +214,7 @@ namespace
             for (const Column& column : mColumns)
                 mFile << ',' << column.mHeading;
             mFile << ",vram free MB,vram other MB,gl textures,gl released textures,image MB,gl buffer MB,gl buffers"
-                  << ",weather,next weather,weather change,game hour";
+                  << ",weather,next weather,weather change,game hour,ui textures,ui texture MB";
             mFile << '\n';
             mFile.flush();
         }
@@ -293,6 +294,14 @@ namespace
                       << world->getTimeStamp().getHour();
             else
                 mFile << ",,,,";
+            // Every picture the UI and Lua scripts have shown so far (kept until the game closes), to tell them
+            // apart from the rest of the video memory in use.
+            std::size_t uiTextures = 0;
+            std::size_t uiBytes = 0;
+            if (auto* renderManager
+                = dynamic_cast<MyGUIPlatform::RenderManager*>(MyGUI::RenderManager::getInstancePtr()))
+                renderManager->getTextureUsage(uiTextures, uiBytes);
+            mFile << ',' << uiTextures << ',' << uiBytes / (1024 * 1024);
             mFile << '\n';
             mFile.flush();
 

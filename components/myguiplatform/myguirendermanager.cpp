@@ -542,6 +542,23 @@ namespace MyGUIPlatform
         return &item->second;
     }
 
+    void RenderManager::getTextureUsage(std::size_t& count, std::size_t& bytes) const
+    {
+        count = mTextures.size();
+        bytes = 0;
+        for (const auto& [name, texture] : mTextures)
+        {
+            const osg::Texture2D* osgTexture = texture.getTexture();
+            if (osgTexture == nullptr)
+                continue;
+            const osg::Image* image = osgTexture->getImage();
+            if (image != nullptr && image->data() != nullptr)
+                bytes += image->getTotalSizeInBytesIncludingMipmaps();
+            else // made here (a font, a rendered picture) or its picture already let go: as plain RGBA
+                bytes += static_cast<std::size_t>(osgTexture->getTextureWidth()) * osgTexture->getTextureHeight() * 4;
+        }
+    }
+
     bool RenderManager::checkTexture(MyGUI::ITexture* /*texture*/)
     {
         // We support external textures that aren't registered via this manager, so can't implement this method

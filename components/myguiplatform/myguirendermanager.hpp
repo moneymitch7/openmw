@@ -74,6 +74,10 @@ namespace MyGUIPlatform
 
         bool checkTexture(MyGUI::ITexture* texture) override;
 
+        /// How many textures the UI holds and roughly how much memory their pictures take, for the performance log.
+        /// A texture is kept from the first time a window or a Lua script shows its picture until the game closes.
+        void getTextureUsage(std::size_t& count, std::size_t& bytes) const;
+
         /** @see RenderManager::getViewSize */
         const MyGUI::IntSize& getViewSize() const override { return mViewSize; }
 
