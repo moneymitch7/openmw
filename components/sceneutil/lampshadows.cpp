@@ -187,8 +187,8 @@ namespace SceneUtil
             texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
             texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
             texture->setWrap(osg::Texture::WRAP_R, osg::Texture::CLAMP_TO_EDGE);
-            texture->setShadowComparison(true);
-            texture->setShadowCompareFunc(osg::Texture::LEQUAL);
+            // no depth comparison in the texture: the lighting shader compares, as reading these as shadow samplers
+            // there closes the game with AMD's drivers from 26.10 on (see lib/light/util.glsl)
             return texture;
         }
     }

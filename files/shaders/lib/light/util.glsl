@@ -89,20 +89,48 @@ uniform mat4 osg_ViewMatrixInverse;
 #endif
 #endif
 
+#if @heldLightShadows || @lampShadows
+// The shadow maps are read as plain depth, four texels at once, and compared here: AMD's drivers from 26.10 on close the
+// game when this shader reads them as shadow samplers (sampler2DArrayShadow, samplerCubeShadow). The four comparisons
+// are blended by where the point falls between the texels, as the hardware comparison does with linear filtering.
+// depths: from textureGather; st: the point on the face, 0 to 1; res: the face's size in texels.
+float shadowCompare(vec4 depths, float ref, vec2 st, float res) {
+    vec4 lit = step(vec4(ref), depths);
+    vec2 f = fract(st * res - 0.5);
+    return mix(mix(lit.w, lit.z, f.x), mix(lit.x, lit.y, f.x), f.y);
+}
+#endif
+
 #if @heldLightShadows
 // Lantern shadows (SceneUtil::HeldLightShadow): the lights the player carries cast real shadows from depth cube maps
 // drawn around them each frame. heldLightShadowPos[i]: light i in world space, w the far end of its cube map (0: no
 // light).
-uniform samplerCubeShadow heldLightShadowMap0;
-uniform samplerCubeShadow heldLightShadowMap1;
+uniform samplerCube heldLightShadowMap0;
+uniform samplerCube heldLightShadowMap1;
 uniform vec4 heldLightShadowPos[2];
 // where the faces of light i were drawn from (where it was, with the cache); in w, where its shadows start to fade out
 // when they end before its light does (held light shadow distance, 0: they don't)
 uniform vec4 heldLightShadowCenter[2];
 uniform vec2 heldLightShadowRange; // near, resolution
 
+// Where the direction v lands on its cube map face, 0 to 1 (the face and its axes as OpenGL picks them).
+vec2 cubeFaceCoords(vec3 v) {
+    vec3 a = abs(v);
+    vec3 r; // s, t before dividing, and the major axis
+    if (a.x >= a.y && a.x >= a.z)
+        r = v.x > 0.0 ? vec3(-v.z, -v.y, a.x) : vec3(v.z, -v.y, a.x);
+    else if (a.y >= a.z)
+        r = v.y > 0.0 ? vec3(v.x, v.z, a.y) : vec3(v.x, -v.z, a.y);
+    else
+        r = v.z > 0.0 ? vec3(v.x, -v.y, a.z) : vec3(-v.x, -v.y, a.z);
+    return (r.xy / r.z + 1.0) * 0.5;
+}
+
+// coords: the direction, and in w the depth to compare with
 float heldLightShadowLookup(int index, vec4 coords) {
-    return index == 0 ? texture(heldLightShadowMap0, coords) : texture(heldLightShadowMap1, coords);
+    vec4 depths = index == 0 ? textureGather(heldLightShadowMap0, coords.xyz)
+                             : textureGather(heldLightShadowMap1, coords.xyz);
+    return shadowCompare(depths, coords.w, cubeFaceCoords(coords.xyz), heldLightShadowRange.y);
 }
 
 // Whether the light sees the point v (from the light), compared at the depth the faces store for it.
@@ -169,8 +197,8 @@ float heldLightShadow(PointLight light, vec3 viewPos, vec3 viewNormal) {
 // these arrays: what doesn't move in lampShadowStill, drawn once, characters in lampShadowLive, drawn each frame for
 // the nearest lamps. A light's shadow: x its first still layer + 1, y its first live layer + 1 (0: none), z the far
 // end of its faces.
-uniform sampler2DArrayShadow lampShadowStill;
-uniform sampler2DArrayShadow lampShadowLive;
+uniform sampler2DArray lampShadowStill;
+uniform sampler2DArray lampShadowLive;
 uniform vec3 lampShadowParams; // near, resolution, tangent of half a face's field of view
 uniform vec3 lampShadowFaceS[6];
 uniform vec3 lampShadowFaceU[6];
@@ -182,9 +210,10 @@ float lampShadowTap(vec3 v, float stillLayer, float liveLayer, float n, float f)
     float z = max(max(a.x, a.y), a.z);
     vec2 uv = vec2(dot(lampShadowFaceS[face], v), dot(lampShadowFaceU[face], v)) / (z * lampShadowParams.z) * 0.5 + 0.5;
     float ref = ((f + n) / (f - n) - 2.0 * f * n / ((f - n) * z)) * 0.5 + 0.5;
-    float lit = texture(lampShadowStill, vec4(uv, stillLayer + float(face), ref));
+    float res = lampShadowParams.y;
+    float lit = shadowCompare(textureGather(lampShadowStill, vec3(uv, stillLayer + float(face))), ref, uv, res);
     if (liveLayer >= 0.0)
-        lit *= texture(lampShadowLive, vec4(uv, liveLayer + float(face), ref));
+        lit *= shadowCompare(textureGather(lampShadowLive, vec3(uv, liveLayer + float(face))), ref, uv, res);
     return lit;
 }
 

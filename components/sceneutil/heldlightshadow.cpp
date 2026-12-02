@@ -192,8 +192,8 @@ namespace SceneUtil
         for (Slot& slot : mSlots)
         {
             slot.mTexture = makeTexture();
-            slot.mTexture->setShadowComparison(true);
-            slot.mTexture->setShadowCompareFunc(osg::Texture::LEQUAL);
+            // no depth comparison in the texture: the lighting shader compares, as reading these as shadow samplers
+            // there closes the game with AMD's drivers from 26.10 on (see lib/light/util.glsl)
             if (mCacheDistance > 0.f)
                 slot.mStillTexture = makeTexture();
 
