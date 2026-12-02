@@ -282,6 +282,8 @@ namespace MWRender
         globalDefines["heldLightShadows"]
             = (Settings::shaders().mHeldLightShadows && sceneRoot->getClusteredLighting() && shadowLookups) ? "1"
                                                                                                              : "0";
+        globalDefines["shadowTestGrad"] = (Settings::shaders().mShadowTest & 64) ? "1" : "0";
+        globalDefines["shadowTestNoSample"] = (Settings::shaders().mShadowTest & 128) ? "1" : "0";
         Log(Debug::Info) << "Shadow test " << Settings::shaders().mShadowTest.get() << ": lamp shadows "
                          << globalDefines["lampShadows"] << ", lantern shadows " << globalDefines["heldLightShadows"];
 

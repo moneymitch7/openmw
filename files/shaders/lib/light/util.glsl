@@ -102,7 +102,14 @@ uniform vec4 heldLightShadowCenter[2];
 uniform vec2 heldLightShadowRange; // near, resolution
 
 float heldLightShadowLookup(int index, vec4 coords) {
+#if @shadowTestNoSample
+    return 1.0;
+#elif @shadowTestGrad
+    return index == 0 ? textureGrad(heldLightShadowMap0, coords, vec3(0.0), vec3(0.0))
+                      : textureGrad(heldLightShadowMap1, coords, vec3(0.0), vec3(0.0));
+#else
     return index == 0 ? texture(heldLightShadowMap0, coords) : texture(heldLightShadowMap1, coords);
+#endif
 }
 
 // Whether the light sees the point v (from the light), compared at the depth the faces store for it.
@@ -182,10 +189,19 @@ float lampShadowTap(vec3 v, float stillLayer, float liveLayer, float n, float f)
     float z = max(max(a.x, a.y), a.z);
     vec2 uv = vec2(dot(lampShadowFaceS[face], v), dot(lampShadowFaceU[face], v)) / (z * lampShadowParams.z) * 0.5 + 0.5;
     float ref = ((f + n) / (f - n) - 2.0 * f * n / ((f - n) * z)) * 0.5 + 0.5;
+#if @shadowTestNoSample
+    return 1.0;
+#elif @shadowTestGrad
+    float lit = textureGrad(lampShadowStill, vec4(uv, stillLayer + float(face), ref), vec2(0.0), vec2(0.0));
+    if (liveLayer >= 0.0)
+        lit *= textureGrad(lampShadowLive, vec4(uv, liveLayer + float(face), ref), vec2(0.0), vec2(0.0));
+    return lit;
+#else
     float lit = texture(lampShadowStill, vec4(uv, stillLayer + float(face), ref));
     if (liveLayer >= 0.0)
         lit *= texture(lampShadowLive, vec4(uv, liveLayer + float(face), ref));
     return lit;
+#endif
 }
 
 // How much of a lamp's light reaches the point, 1 for all (and for lights without faces).
