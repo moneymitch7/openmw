@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.11'
+VERSION = '0.5.12'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -565,17 +565,19 @@ def info_requirements(world, dial, info):
 
 
 def _askers_items(dial, info, path, reqs):
-    """The items an answer's question asked the player to have: Uvoo Llaren asks "Will you hand it over?" only to
-    someone carrying the Hair Shirt of St. Aralor, and the answer that sets the stage doesn't repeat the condition.
-    Back up the conversation, through any "Continue" between (Liternabi takes her amulet, then three "Continue"s
-    later the answer that sets the stage): those every way of asking requires (and the answer doesn't already)."""
+    """What an answer's question asked of the player: the items to carry and the journal stages to have reached.
+    Uvoo Llaren asks "Will you hand it over?" only to someone carrying the Hair Shirt of St. Aralor; Gilvas Barelo
+    asks about the Apographa only once Mehra Milo has sent you (Mehra Milo and the Lost Prophecies at 20 or more),
+    and the answers that set the stage don't repeat the condition. Back up the conversation, through any "Continue"
+    between (Liternabi takes her amulet, then three "Continue"s later the answer that sets the stage): those every way
+    of asking requires (and the answer doesn't already)."""
     choice_paths(dial)
     askers_of = dial.get('_askers') or {}
     memo = dial.setdefault('_asked_items', {})
 
-    def items(i):
-        return {(c['name'].lower(), c.get('op') or '0', float(c.get('value', 0)))
-                for c in i['conds'] if c['kind'] == '5'}
+    def conds(i):
+        return {(c['kind'], c['name'].lower(), c.get('op') or '0', float(c.get('value', 0)))
+                for c in i['conds'] if c['kind'] in ('4', '5')}
 
     def asked(iid, depth):
         if iid in memo:
@@ -586,18 +588,29 @@ def _askers_items(dial, info, path, reqs):
             return memo[iid]
         out = None
         for a in askers:
-            got = items(dial['infos'][a]) | asked(a, depth + 1)
+            got = conds(dial['infos'][a]) | asked(a, depth + 1)
+            # a question that moves a quest on itself (Journal X 20, then the choice): by the answer, X is at 20,
+            # whatever it had to be for the question to be asked
+            for q, stage in result_stages(dial['infos'][a].get('result') or ''):
+                got = {c for c in got if not (c[0] == '4' and c[1] == q)} | {('4', q, '0', float(stage))}
             out = got if out is None else out & got
         memo[iid] = out or set()
         return memo[iid]
 
-    have = {(r['variable'], r['operator'], r['value']) for r in reqs if r.get('type') == 'IX'}
+    have = {(r['type'], r['variable'], r['operator'], r['value']) for r in reqs if r.get('type') in ('IX', 'JX')}
     out = []
-    for name, op, val in sorted(asked(info.get('id'), 0)):
+    # journal conditions only where the answer has its own on that quest, which the question's make stricter (Gilvas
+    # Barelo's answer checks the quest has begun, his question that Mehra Milo has sent you): taking them for answers
+    # without any made far-reaching changes, often for the worse
+    mine = {r['variable'] for r in reqs if r.get('type') == 'JX'}
+    for kind, name, op, val in sorted(asked(info.get('id'), 0)):
+        if kind == '4' and name not in mine:
+            continue
         opn = ord(op) if '0' <= op <= '5' else 48
-        if (name, opn, val) not in have:
+        t = 'IX' if kind == '5' else 'JX'
+        if (t, name, opn, val) not in have:
             # 'asked': the step's own item, not another route's (see direct); not written out
-            out.append({'type': 'IX', 'operator': opn, 'value': val, 'variable': name, 'object': 'player',
+            out.append({'type': t, 'operator': opn, 'value': val, 'variable': name, 'object': 'player',
                         'asked': True})
     return out
 
