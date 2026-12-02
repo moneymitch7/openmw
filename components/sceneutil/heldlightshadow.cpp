@@ -193,7 +193,7 @@ namespace SceneUtil
         for (Slot& slot : mSlots)
         {
             slot.mTexture = makeTexture();
-            if ((Settings::shaders().mShadowTest & 8) == 0)
+            if ((Settings::shaders().mShadowTest & (8 | 256)) == 0)
             {
                 slot.mTexture->setShadowComparison(true);
                 slot.mTexture->setShadowCompareFunc(osg::Texture::LEQUAL);

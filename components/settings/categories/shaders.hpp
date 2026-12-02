@@ -57,7 +57,7 @@ namespace Settings
         SettingValue<int> mLampShadowLiveLamps{ mIndex, "Shaders", "lamp shadow live lamps",
             makeClampSanitizerInt(1, 8) };
         // (test build) parts of the lamp and lantern shadows to leave out, to find what a driver can't handle
-        SettingValue<int> mShadowTest{ mIndex, "Shaders", "lamp shadow test", makeClampSanitizerInt(0, 255) };
+        SettingValue<int> mShadowTest{ mIndex, "Shaders", "lamp shadow test", makeClampSanitizerInt(0, 1023) };
         SettingValue<bool> mAntialiasAlphaTest{ mIndex, "Shaders", "antialias alpha test" };
         SettingValue<bool> mAdjustCoverageForAlphaTest{ mIndex, "Shaders", "adjust coverage for alpha test" };
         SettingValue<bool> mSoftParticles{ mIndex, "Shaders", "soft particles" };

@@ -93,8 +93,13 @@ uniform mat4 osg_ViewMatrixInverse;
 // Lantern shadows (SceneUtil::HeldLightShadow): the lights the player carries cast real shadows from depth cube maps
 // drawn around them each frame. heldLightShadowPos[i]: light i in world space, w the far end of its cube map (0: no
 // light).
+#if @shadowTestManual
+uniform samplerCube heldLightShadowMap0;
+uniform samplerCube heldLightShadowMap1;
+#else
 uniform samplerCubeShadow heldLightShadowMap0;
 uniform samplerCubeShadow heldLightShadowMap1;
+#endif
 uniform vec4 heldLightShadowPos[2];
 // where the faces of light i were drawn from (where it was, with the cache); in w, where its shadows start to fade out
 // when they end before its light does (held light shadow distance, 0: they don't)
@@ -104,6 +109,9 @@ uniform vec2 heldLightShadowRange; // near, resolution
 float heldLightShadowLookup(int index, vec4 coords) {
 #if @shadowTestNoSample
     return 1.0;
+#elif @shadowTestManual
+    float depth = index == 0 ? texture(heldLightShadowMap0, coords.xyz).r : texture(heldLightShadowMap1, coords.xyz).r;
+    return coords.w <= depth ? 1.0 : 0.0;
 #elif @shadowTestGrad
     return index == 0 ? textureGrad(heldLightShadowMap0, coords, vec3(0.0), vec3(0.0))
                       : textureGrad(heldLightShadowMap1, coords, vec3(0.0), vec3(0.0));
@@ -176,8 +184,13 @@ float heldLightShadow(PointLight light, vec3 viewPos, vec3 viewNormal) {
 // these arrays: what doesn't move in lampShadowStill, drawn once, characters in lampShadowLive, drawn each frame for
 // the nearest lamps. A light's shadow: x its first still layer + 1, y its first live layer + 1 (0: none), z the far
 // end of its faces.
+#if @shadowTestManual
+uniform sampler2DArray lampShadowStill;
+uniform sampler2DArray lampShadowLive;
+#else
 uniform sampler2DArrayShadow lampShadowStill;
 uniform sampler2DArrayShadow lampShadowLive;
+#endif
 uniform vec3 lampShadowParams; // near, resolution, tangent of half a face's field of view
 uniform vec3 lampShadowFaceS[6];
 uniform vec3 lampShadowFaceU[6];
@@ -191,6 +204,11 @@ float lampShadowTap(vec3 v, float stillLayer, float liveLayer, float n, float f)
     float ref = ((f + n) / (f - n) - 2.0 * f * n / ((f - n) * z)) * 0.5 + 0.5;
 #if @shadowTestNoSample
     return 1.0;
+#elif @shadowTestManual
+    float lit = ref <= texture(lampShadowStill, vec3(uv, stillLayer + float(face))).r ? 1.0 : 0.0;
+    if (liveLayer >= 0.0)
+        lit *= ref <= texture(lampShadowLive, vec3(uv, liveLayer + float(face))).r ? 1.0 : 0.0;
+    return lit;
 #elif @shadowTestGrad
     float lit = textureGrad(lampShadowStill, vec4(uv, stillLayer + float(face), ref), vec2(0.0), vec2(0.0));
     if (liveLayer >= 0.0)

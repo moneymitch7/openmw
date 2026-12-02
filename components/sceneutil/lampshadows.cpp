@@ -188,7 +188,7 @@ namespace SceneUtil
             texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
             texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
             texture->setWrap(osg::Texture::WRAP_R, osg::Texture::CLAMP_TO_EDGE);
-            if ((Settings::shaders().mShadowTest & 8) == 0)
+            if ((Settings::shaders().mShadowTest & (8 | 256)) == 0)
             {
                 texture->setShadowComparison(true);
                 texture->setShadowCompareFunc(osg::Texture::LEQUAL);
