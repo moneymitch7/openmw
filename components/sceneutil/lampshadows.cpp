@@ -16,6 +16,7 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/misc/constants.hpp>
+#include <components/settings/values.hpp>
 #include <components/shader/shadermanager.hpp>
 
 #include "glextensions.hpp"
@@ -187,8 +188,11 @@ namespace SceneUtil
             texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
             texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
             texture->setWrap(osg::Texture::WRAP_R, osg::Texture::CLAMP_TO_EDGE);
-            texture->setShadowComparison(true);
-            texture->setShadowCompareFunc(osg::Texture::LEQUAL);
+            if ((Settings::shaders().mShadowTest & 8) == 0)
+            {
+                texture->setShadowComparison(true);
+                texture->setShadowCompareFunc(osg::Texture::LEQUAL);
+            }
             return texture;
         }
     }
@@ -240,7 +244,9 @@ namespace SceneUtil
         ShadowsBin::CastingPrograms castingPrograms;
         osg::ref_ptr<osg::Shader> castingVertexShader = shaderManager.getShader("shadowcasting.vert");
         const std::string useGPUShader4 = getGLExtensions().isGpuShader4Supported ? "1" : "0";
-        for (int alphaFunc = GL_NEVER; alphaFunc <= GL_ALWAYS; ++alphaFunc)
+        const int test = Settings::shaders().mShadowTest;
+        Log(Debug::Info) << "Lamp shadows: building (test " << test << ")";
+        for (int alphaFunc = GL_NEVER; alphaFunc <= GL_ALWAYS && (test & 4) == 0; ++alphaFunc)
             castingPrograms[alphaFunc - GL_NEVER] = shaderManager.getProgram(castingVertexShader,
                 shaderManager.getShader("shadowcasting.frag",
                     { { "alphaFunc", std::to_string(alphaFunc) }, { "alphaToCoverage", "0" }, { "adjustCoverage", "1" },
@@ -292,8 +298,12 @@ namespace SceneUtil
             for (osg::ref_ptr<osg::Camera>& camera : slot.mCameras)
                 camera->setCullCallback(new LiveFaceCullCallback(mBinStateSet, &mLiveCasters));
 
-        receivers->setTextureAttribute(mTextureUnit, mStillTexture, osg::StateAttribute::ON);
-        receivers->setTextureAttribute(mTextureUnit + 1, mLiveTexture, osg::StateAttribute::ON);
+        if ((Settings::shaders().mShadowTest & 1) == 0)
+        {
+            receivers->setTextureAttribute(mTextureUnit, mStillTexture, osg::StateAttribute::ON);
+            receivers->setTextureAttribute(mTextureUnit + 1, mLiveTexture, osg::StateAttribute::ON);
+        }
+        Log(Debug::Info) << "Lamp shadows: installed";
         receivers->addUniform(new osg::Uniform("lampShadowStill", mTextureUnit));
         receivers->addUniform(new osg::Uniform("lampShadowLive", mTextureUnit + 1));
         receivers->addUniform(

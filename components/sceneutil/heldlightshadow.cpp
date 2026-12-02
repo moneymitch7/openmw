@@ -18,6 +18,7 @@
 
 #include <components/debug/debuglog.hpp>
 #include <components/misc/constants.hpp>
+#include <components/settings/values.hpp>
 #include <components/shader/shadermanager.hpp>
 
 #include "glextensions.hpp"
@@ -192,8 +193,11 @@ namespace SceneUtil
         for (Slot& slot : mSlots)
         {
             slot.mTexture = makeTexture();
-            slot.mTexture->setShadowComparison(true);
-            slot.mTexture->setShadowCompareFunc(osg::Texture::LEQUAL);
+            if ((Settings::shaders().mShadowTest & 8) == 0)
+            {
+                slot.mTexture->setShadowComparison(true);
+                slot.mTexture->setShadowCompareFunc(osg::Texture::LEQUAL);
+            }
             if (mCacheDistance > 0.f)
                 slot.mStillTexture = makeTexture();
 
@@ -237,7 +241,8 @@ namespace SceneUtil
         ShadowsBin::CastingPrograms castingPrograms;
         osg::ref_ptr<osg::Shader> castingVertexShader = shaderManager.getShader("shadowcasting.vert");
         const std::string useGPUShader4 = getGLExtensions().isGpuShader4Supported ? "1" : "0";
-        for (int alphaFunc = GL_NEVER; alphaFunc <= GL_ALWAYS; ++alphaFunc)
+        for (int alphaFunc = GL_NEVER; alphaFunc <= GL_ALWAYS && (Settings::shaders().mShadowTest & 4) == 0;
+             ++alphaFunc)
             castingPrograms[alphaFunc - GL_NEVER] = shaderManager.getProgram(castingVertexShader,
                 shaderManager.getShader("shadowcasting.frag",
                     { { "alphaFunc", std::to_string(alphaFunc) }, { "alphaToCoverage", "0" }, { "adjustCoverage", "1" },
@@ -333,13 +338,16 @@ namespace SceneUtil
                     slot.mStillCameras[face]->setCullCallback(new FaceCullCallback(mBinStateSet, lightManager));
             }
             const int unit = mTextureUnit + static_cast<int>(i);
-            receivers->setTextureAttribute(unit, mSlots[i].mTexture, osg::StateAttribute::ON);
+            if ((Settings::shaders().mShadowTest & 1) == 0)
+                receivers->setTextureAttribute(unit, mSlots[i].mTexture, osg::StateAttribute::ON);
             receivers->addUniform(new osg::Uniform(("heldLightShadowMap" + std::to_string(i)).c_str(), unit));
         }
         receivers->addUniform(mInactiveStateSet->getUniform("heldLightShadowPos"));
         receivers->addUniform(mInactiveStateSet->getUniform("heldLightShadowCenter"));
         // filtered across the edges of the faces, not clamped at them (no seams where one face meets the next)
-        receivers->setMode(GL_TEXTURE_CUBE_MAP_SEAMLESS, osg::StateAttribute::ON);
+        if ((Settings::shaders().mShadowTest & 32) == 0)
+            receivers->setMode(GL_TEXTURE_CUBE_MAP_SEAMLESS, osg::StateAttribute::ON);
+        Log(Debug::Info) << "Lantern shadows: installed (test " << Settings::shaders().mShadowTest.get() << ")";
         receivers->addUniform(
             new osg::Uniform("heldLightShadowRange", osg::Vec2f(sNearPlane, static_cast<float>(mResolution))));
         mCullCallback = new ShadowCullCallback(this);

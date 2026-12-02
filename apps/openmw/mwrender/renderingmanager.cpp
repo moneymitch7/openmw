@@ -276,10 +276,14 @@ namespace MWRender
         globalDefines["skyBlending"] = mSkyBlending ? "1" : "0";
         globalDefines["particlePointLighting"] = Settings::shaders().mParticlePointLighting ? "1" : "0";
         // lamp shadows (the shaders that read them; clustered lighting only)
+        const bool shadowLookups = (Settings::shaders().mShadowTest & 2) == 0;
         globalDefines["lampShadows"]
-            = (Settings::shaders().mLampShadows && sceneRoot->getClusteredLighting()) ? "1" : "0";
+            = (Settings::shaders().mLampShadows && sceneRoot->getClusteredLighting() && shadowLookups) ? "1" : "0";
         globalDefines["heldLightShadows"]
-            = (Settings::shaders().mHeldLightShadows && sceneRoot->getClusteredLighting()) ? "1" : "0";
+            = (Settings::shaders().mHeldLightShadows && sceneRoot->getClusteredLighting() && shadowLookups) ? "1"
+                                                                                                             : "0";
+        Log(Debug::Info) << "Shadow test " << Settings::shaders().mShadowTest.get() << ": lamp shadows "
+                         << globalDefines["lampShadows"] << ", lantern shadows " << globalDefines["heldLightShadows"];
 
         for (auto itr = lightDefines.begin(); itr != lightDefines.end(); itr++)
             globalDefines[itr->first] = itr->second;
@@ -1558,11 +1562,15 @@ namespace MWRender
                     for (const auto& [name, key] : getLightRoot()->getLightDefines())
                         defines[name] = key;
                     defines["particlePointLighting"] = Settings::shaders().mParticlePointLighting ? "1" : "0";
-                    defines["lampShadows"]
-                        = (Settings::shaders().mLampShadows && getLightRoot()->getClusteredLighting()) ? "1" : "0";
-                    defines["heldLightShadows"]
-                        = (Settings::shaders().mHeldLightShadows && getLightRoot()->getClusteredLighting()) ? "1"
-                                                                                                          : "0";
+                    const bool shadowLookups = (Settings::shaders().mShadowTest & 2) == 0;
+                    defines["lampShadows"] = (Settings::shaders().mLampShadows
+                                                 && getLightRoot()->getClusteredLighting() && shadowLookups)
+                        ? "1"
+                        : "0";
+                    defines["heldLightShadows"] = (Settings::shaders().mHeldLightShadows
+                                                      && getLightRoot()->getClusteredLighting() && shadowLookups)
+                        ? "1"
+                        : "0";
                     mResourceSystem->getSceneManager()->getShaderManager().setGlobalDefines(defines);
 
                     mStateUpdater->reset();
