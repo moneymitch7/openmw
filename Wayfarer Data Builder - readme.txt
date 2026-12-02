@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.11
+Wayfarer Data Builder 0.5.12
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -19,6 +19,11 @@ Run it again after adding or removing mods that have quests.
 From 0.5 it also writes travel.yaml: the travel services (boats, silt striders, airships, guild guides), where each
 stands and where it goes. Wayfarer's Journal 0.7 or newer uses it to point the way to places no door leads to, such
 as Tel Eurus (reached by airship). Run it again once to get it.
+
+From 0.5.12, an answer that checks how far a quest has got is held to its question's check too: Gilvas Barelo's
+answer only checks that "Mehra Milo and the Lost Prophecies" has begun, but he only asks once Mehra has sent you, so
+the journal no longer points to him straight after Caius's orders. Quests whose answers are alternatives (what you
+told Baren Alen in "The Hlaalu Vault", how "Routine Delivery" went) no longer treat them as steps one after another.
 
 From 0.5.11, people a script or a conversation moves somewhere else also get the places they are moved to
 (Caius Cosades's orders put Mehra Milo in a cell of the Ministry of Truth). Wayfarer's Journal 0.7.24 or newer
