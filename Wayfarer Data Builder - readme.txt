@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.12
+Wayfarer Data Builder 0.5.13
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -19,6 +19,11 @@ Run it again after adding or removing mods that have quests.
 From 0.5 it also writes travel.yaml: the travel services (boats, silt striders, airships, guild guides), where each
 stands and where it goes. Wayfarer's Journal 0.7 or newer uses it to point the way to places no door leads to, such
 as Tel Eurus (reached by airship). Run it again once to get it.
+
+From 0.5.13, a check that another quest hasn't got past a stage yet counts as met, not as something to wait for:
+Sul-Matuul's "Third trial" only checks that Dagoth Ur isn't dead yet, so after Nibani Maesa's seven trials
+("The Path of the Incarnate") the journal says to speak with him, instead of pointing to Moon-and-Star in the
+Cavern of the Incarnate. "Report to Caius Cosades" likewise says to report to Caius once you have the package.
 
 From 0.5.12, an answer that checks how far a quest has got is held to its question's check too: Gilvas Barelo's
 answer only checks that "Mehra Milo and the Lost Prophecies" has begun, but he only asks once Mehra has sent you, so

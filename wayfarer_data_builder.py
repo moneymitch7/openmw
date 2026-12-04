@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.12'
+VERSION = '0.5.13'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -873,7 +873,7 @@ def link_stages(quests):
                             # another answer to the question that led here (Raryn Ulvel sent away, or taken along
                             # into Mamaea: having sent him away, he is gone, and going with him is not what's next)
                             continue
-                        if any(direct(blk) for blk in stages[t]['requirements']) \
+                        if any(direct(blk, qid) for blk in stages[t]['requirements']) \
                                 and not (_conversations(stages[t]) & endings):
                             on = t
                             nxt = sorted(nxt + [t])
@@ -887,7 +887,7 @@ def link_stages(quests):
                 else:
                     # Nothing says what follows: take the first stage above that can be reached straight away, not
                     # one on another route (its steps wait on another quest's progress or the alternative's items).
-                    plain = [t for t in higher if any(direct(b) for b in q['stages'][t]['requirements'])]
+                    plain = [t for t in higher if any(direct(b, qid) for b in q['stages'][t]['requirements'])]
                     st['nextIndex'] = plain[0] if plain else higher[0]
                     st['next'] = [st['nextIndex']]
 
@@ -895,13 +895,14 @@ def link_stages(quests):
 OBJECTIVE_TYPES = ('ACT', 'DX', 'IX', 'DIS', 'PCL', 'ASK')
 
 
-def direct(block):
+def direct(block, quest=None):
     """A way to a stage that waits on nothing else: it has a step to take, no other quest's progress and no item
-    that only an alternative route gives."""
+    that only an alternative route gives. Another quest not yet past a stage (Sul-Matuul's "Third trial", until Dagoth
+    Ur is dead) is a guard that already holds, not progress to wait for."""
     if not any(r.get('type') in OBJECTIVE_TYPES for r in block):
         return False
     for r in block:
-        if r.get('type') == 'JX':
+        if r.get('type') == 'JX' and not (quest and r.get('variable') != quest and r.get('operator') in (52, 53)):
             return False
         if r.get('type') == 'IX' and r.get('object') == 'player' and not r.get('asked') and any(
                 x.get('type') == 'ACT' for x in block):
