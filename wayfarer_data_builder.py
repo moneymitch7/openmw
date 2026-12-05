@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.13'
+VERSION = '0.5.14'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -471,6 +471,112 @@ def script_sources(text, owner):
     return out
 
 
+SET_RE = re.compile(r'^set\s+(?:"([^"]+)"|([\w\'\-]+))(?:\s*\.\s*(\w+))?\s+to\s+(-?[\d\.]+)\s*$', re.I)
+DECL_RE = re.compile(r'^\s*(?:short|long|float)\s+(\w+)', re.I | re.M)
+SELF_ITEM_RE = re.compile(r'(?<![>\w])getitemcount\s*,?\s*' + ID + CMP, re.I)
+
+
+def script_setters(text):
+    """(target: who owns the variable, None for the script's own or a global; variable; value; the if-conditions
+    around it) for each "Set [target.]variable to number" in a script."""
+    out = []
+    stack = []
+    for raw in text.splitlines():
+        line = strip_comment(raw).strip()
+        if not line:
+            continue
+        low = line.lower()
+        if low.startswith('if') and (len(low) == 2 or not low[2].isalnum()):
+            stack.append(line[2:])
+            continue
+        if low.startswith('elseif') and (len(low) == 6 or not low[6].isalnum()):
+            if stack:
+                stack[-1] = line[6:]
+            continue
+        if low == 'else' or low.startswith('else ') or low.startswith('else;'):
+            if stack:
+                stack[-1] = ''
+            continue
+        if low.startswith('endif'):
+            if stack:
+                stack.pop()
+            continue
+        m = SET_RE.match(line)
+        if m:
+            first = pick(m.group(1), m.group(2))
+            if m.group(3):
+                target, var = first.lower(), m.group(3).lower()
+            else:
+                target, var = None, first.lower()
+            out.append((target, var, float(m.group(4)), list(stack)))
+    return out
+
+
+def _compare(a, op, b):
+    return {48: a == b, 49: a != b, 50: a > b, 51: a >= b, 52: a < b, 53: a <= b}.get(op, False)
+
+
+def variable_setters(world, owners):
+    """[variable] = [(script, target, value, conditions, declared here)]: who sets each variable, from the scripts."""
+    index = {}
+    for sid, text in world.scripts.items():
+        low = text.lower()
+        if 'set' not in low or ' to ' not in low:
+            continue
+        declared = {d.lower() for d in DECL_RE.findall(text)}
+        for target, var, value, conds in script_setters(text):
+            index.setdefault(var, []).append((sid, target, value, conds, var in declared))
+    return index
+
+
+def resolve_variable(world, owners, setters, req, speaker=None):
+    """What the player does to give a variable the value a reply needs, as requirements, or None if it can't be told.
+    Only when one object's script sets it (Galbedir's desk; not "a Redoran councillor was killed", which every
+    councillor's death sets). On a container, while an item is in it: "put the item in it" (PUT: the fake soul gem in
+    Galbedir's desk). Otherwise the script's conditions (an item the player has, a place, someone dead: never the one
+    speaking), else having the object (an item) or being at it."""
+    var, owner = req['variable'], req.get('owner')
+    found = []  # (object, conditions)
+    for sid, target, value, conds, declared in setters.get(var, []):
+        if not _compare(value, req['operator'], req['value']):
+            continue
+        objs = owners.get(sid) or []
+        if owner:
+            # the speaker's own variable: set from another object's script ("ajira".gemInDesk), or the speaker's own
+            if target == owner:
+                pass
+            elif target is None and owner in objs:
+                objs = [owner]
+            else:
+                continue
+        elif target is not None or declared:
+            continue  # a global is set without a target, by a script that doesn't declare it
+        found.extend((obj, conds) for obj in objs)
+    if len({obj for obj, _ in found}) != 1:
+        return None
+    obj, conds = found[0]
+    o = world.objects.get(obj) or {}
+    if o.get('type') == 'CONT':
+        for c in conds:
+            m = SELF_ITEM_RE.search(c)
+            if m:
+                item = pick(m.group(1), m.group(2)).lower()
+                op, n = OPS[m.group(3)], float(m.group(4))
+                if (op == 50 and n >= 0) or (op in (48, 51) and n >= 1):
+                    return [{'type': 'PUT', 'operator': 48, 'value': 1.0, 'variable': obj, 'item': item}]
+    reqs = []
+    for c in conds:
+        reqs.extend(r for r in parse_conditions(c, obj)
+                    if r['type'] != 'JX' and not (r['type'] == 'DX' and r['variable'] in (speaker, owner)))
+    if obj not in (owner, speaker) and not any(r['type'] in ('DIS', 'DX', 'IX', 'PCL') for r in reqs):
+        if (o.get('type') or '').encode() in ITEM_TYPES:
+            # an item's own script (wearing Bal Molagmer's glove, reading the treasury report): have it
+            reqs.append({'type': 'IX', 'variable': obj, 'operator': 51, 'value': 1.0, 'object': 'player'})
+        else:
+            reqs.append({'type': 'DIS', 'variable': obj, 'operator': 52, 'value': 300.0})
+    return reqs or None
+
+
 CHOICE_LINE_RE = re.compile(r'(?:^|[\s;>])choice\b([^\r\n]*)', re.IGNORECASE)
 CHOICE_NUM_RE = re.compile(r'"[^"]*"\s*,?\s*(-?\d+)')
 
@@ -538,6 +644,11 @@ def info_requirements(world, dial, info):
             reqs.append({'type': 'IX', 'operator': opn, 'value': val, 'variable': name, 'object': 'player'})
         elif kind == '6':
             reqs.append({'type': 'DX', 'operator': opn, 'value': val, 'variable': name})
+        elif kind == '2' or (kind == '3' and info.get('actor')):
+            # a variable: a global, or one of the speaker's own (Ajira's gemInDesk, which Galbedir's desk sets while the
+            # fake soul gem is in it). Worked out later into what the player does to set it (resolve_variables).
+            reqs.append({'type': 'VAR', 'operator': opn, 'value': val, 'variable': name,
+                         'owner': info['actor'] if kind == '3' else None})
     act = None
     if info.get('actor'):
         act = {'type': 'ACT', 'operator': 48, 'variable': topic, 'object': info['actor']}
@@ -707,6 +818,13 @@ def build(world):
         if len(st['requirements']) < 12:
             st['requirements'].append(reqs)
 
+    # scripts, with the objects they're on
+    owners = {}
+    for oid, o in world.objects.items():
+        if o['script']:
+            owners.setdefault(o['script'], []).append(oid)
+    setters = variable_setters(world, owners)
+
     # dialogue
     for did, d in world.dials.items():
         if d['type'] == 4:
@@ -715,13 +833,13 @@ def build(world):
             if not info.get('result'):
                 continue
             for quest, stage in result_stages(info['result']):
-                add_source(quest, stage, info_requirements(world, d, info))
-
-    # scripts, with the objects they're on
-    owners = {}
-    for oid, o in world.objects.items():
-        if o['script']:
-            owners.setdefault(o['script'], []).append(oid)
+                reqs = []
+                for r in info_requirements(world, d, info):
+                    if r['type'] == 'VAR':
+                        reqs.extend(resolve_variable(world, owners, setters, r, info.get('actor')) or [])
+                    else:
+                        reqs.append(r)
+                add_source(quest, stage, reqs)
     for sid, text in world.scripts.items():
         if 'journal' not in text.lower():
             continue
@@ -820,6 +938,13 @@ def _record_of_events(qid, q):
     return True
 
 
+def _death_ending(st):
+    """A stage that ends the quest with someone's death, and nothing else to do."""
+    return bool(st.get('finished') and st['requirements']) and all(
+        any(r.get('type') == 'DX' for r in blk) and not any(
+            r.get('type') in ('ACT', 'ASK', 'PCL', 'IX', 'PUT') for r in blk) for blk in st['requirements'])
+
+
 def link_stages(quests):
     """The stages that can follow each stage (next) and the one to head for (nextIndex)."""
     for qid, q in quests.items():
@@ -829,6 +954,7 @@ def link_stages(quests):
         for i, s in enumerate(idxs):
             st = q['stages'][s]
             nxt, answered, on = [], False, None
+            sibling_answered = False
             stages = q['stages']
             for t in idxs:
                 if t <= s:
@@ -846,6 +972,20 @@ def link_stages(quests):
                         answered = True
                     else:
                         nxt.append(t)
+                elif None in oks and s > 0 and _sibling_answers(stages[t], st):
+                    # the other answer to the question that led here, though it doesn't end the quest (plain
+                    # Morrowind's Pemenie turned down): answered all the same, if all that follows is a death
+                    sibling_answered = True
+            if sibling_answered and nxt and all(_death_ending(stages[t]) for t in nxt):
+                # someone to escort: all that follows is their death, of the one just answered (Pemenie, the pilgrim);
+                # not someone else's (the Glenmoril witch turned down, and the ritual's werewolf dead)
+                speakers = set()
+                for blk in st['requirements']:
+                    speakers |= set(_actors(blk))
+                victims = {r['variable'] for t in nxt for blk in stages[t]['requirements'] for r in blk
+                           if r.get('type') == 'DX'}
+                if victims and victims <= speakers:
+                    answered = True
             if answered and all(stages[t].get('finished') for t in nxt):
                 # Answered, and nothing in the quest's own stages says what comes of it: a script moves it on without
                 # naming a stage (Pemenie's, once you have brought her to Gnaar Mok). That is the way on.
@@ -857,8 +997,10 @@ def link_stages(quests):
                         nxt = sorted(nxt + [t])
                         break
             if nxt and not on and not st.get('finished') and all(stages[t].get('finished') for t in nxt) and not any(
-                    any(holds(blk, qid, s) for blk in stages[t]['requirements']) for t in nxt):
-                # Only ways to end it follow, none of them naming this stage (Sendus Sathis dead, the job turned down,
+                    any(holds(blk, qid, s) for blk in stages[t]['requirements']) for t in nxt
+                    if not _death_ending(stages[t])):
+                # Only ways to end it follow, none of them naming this stage, or only a death that can come at any
+                # time from here (Pemenie killed once you've met her) (Sendus Sathis dead, the job turned down,
                 # Assantus Hansar dead): the step that moves it on is one a script or a conversation takes without
                 # naming a stage either (taking Sendus his food, curing Assantus). The first such stage above, if it
                 # has a step of its own; not another answer in a conversation an ending already has (Tynachos told
@@ -892,7 +1034,7 @@ def link_stages(quests):
                     st['next'] = [st['nextIndex']]
 
 
-OBJECTIVE_TYPES = ('ACT', 'DX', 'IX', 'DIS', 'PCL', 'ASK')
+OBJECTIVE_TYPES = ('ACT', 'DX', 'IX', 'DIS', 'PCL', 'ASK', 'PUT')
 
 
 def direct(block, quest=None):
@@ -922,6 +1064,9 @@ def needed_ids(world, quests):
                         ids.add(r['object'])
                     elif t in ('DX', 'IX', 'DIS') and r.get('variable'):
                         ids.add(r['variable'])
+                    elif t == 'PUT':
+                        ids.add(r['variable'])
+                        ids.add(r['item'])
     return ids
 
 

@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.13
+Wayfarer Data Builder 0.5.14
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -19,6 +19,14 @@ Run it again after adding or removing mods that have quests.
 From 0.5 it also writes travel.yaml: the travel services (boats, silt striders, airships, guild guides), where each
 stands and where it goes. Wayfarer's Journal 0.7 or newer uses it to point the way to places no door leads to, such
 as Tel Eurus (reached by airship). Run it again once to get it.
+
+From 0.5.14, an answer that checks a variable (a global, or one of the speaker's own) is followed to the script
+that sets it, when one object's script does: on a container, while an item is in it, the step is to put the item
+there ("Put the fake soul gem in Galbedir's desk", then speak to Ajira; the forged deed into the chest in Erroneous
+Documents; Chimarvamidium back into Sirilonwe's chest); otherwise that script's own conditions, or having the item
+it is on, or going to the object. And a death that can come at any time (Pemenie killed) no longer hides the step
+that really comes next: having agreed to take Pemenie to Gnaar Mok, that is the step, and before answering her,
+speaking with her about making a deal.
 
 From 0.5.13, a check that another quest hasn't got past a stage yet counts as met, not as something to wait for:
 Sul-Matuul's "Third trial" only checks that Dagoth Ur isn't dead yet, so after Nibani Maesa's seven trials
