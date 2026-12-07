@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.14'
+VERSION = '0.5.15'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -726,6 +726,24 @@ def _askers_items(dial, info, path, reqs):
     return out
 
 
+GIVE_RE = re.compile(r'\bplayer\s*->\s*additem\s*,?\s*' + ID, re.I)
+
+
+def note_given(quests, result):
+    """Items a result gives the player along with moving a quest on: {item: the earliest stage}, kept on the quest.
+    The captain gives you the package for Caius Cosades as the quest begins; a later step that wants you carrying it
+    (LDM - Context Matters has Bacola Closcius tell you where Caius lives only then) waits on nothing else."""
+    items = [pick(a, b).lower() for a, b in GIVE_RE.findall(result or '')]
+    if not items:
+        return
+    for quest, stage in result_stages(result):
+        q = quests.get(quest)
+        if q is not None:
+            given = q.setdefault('given', {})
+            for item in items:
+                given[item] = min(stage, given.get(item, stage))
+
+
 def result_stages(result):
     for m in JOURNAL_RE.finditer(result or ''):
         yield pick(m.group(1), m.group(2)).lower(), int(m.group(3))
@@ -832,6 +850,7 @@ def build(world):
         for info in d['infos'].values():
             if not info.get('result'):
                 continue
+            note_given(quests, info['result'])
             for quest, stage in result_stages(info['result']):
                 reqs = []
                 for r in info_requirements(world, d, info):
@@ -843,6 +862,7 @@ def build(world):
     for sid, text in world.scripts.items():
         if 'journal' not in text.lower():
             continue
+        note_given(quests, text)
         objs = owners.get(sid) or [None]
         for owner in objs[:2]:
             for quest, stage, reqs in script_sources(text, owner):
@@ -856,6 +876,7 @@ def build(world):
 
     link_stages(quests)
     for q in quests.values():
+        q.pop('given', None)
         for st in q['stages'].values():
             for block in st['requirements']:
                 for r in block:
@@ -1015,7 +1036,9 @@ def link_stages(quests):
                             # another answer to the question that led here (Raryn Ulvel sent away, or taken along
                             # into Mamaea: having sent him away, he is gone, and going with him is not what's next)
                             continue
-                        if any(direct(blk, qid) for blk in stages[t]['requirements']) \
+                        # (an item to bring along is part of that step: LDM - Context Matters has Bacola Closcius
+                        # tell you where Caius lives only while you carry his package)
+                        if any(direct(blk, qid, bring=True) for blk in stages[t]['requirements']) \
                                 and not (_conversations(stages[t]) & endings):
                             on = t
                             nxt = sorted(nxt + [t])
@@ -1029,7 +1052,9 @@ def link_stages(quests):
                 else:
                     # Nothing says what follows: take the first stage above that can be reached straight away, not
                     # one on another route (its steps wait on another quest's progress or the alternative's items).
-                    plain = [t for t in higher if any(direct(b, qid) for b in q['stages'][t]['requirements'])]
+                    had = {i for i, g in (q.get('given') or {}).items() if g <= s}
+                    plain = [t for t in higher
+                             if any(direct(b, qid, given=had) for b in q['stages'][t]['requirements'])]
                     st['nextIndex'] = plain[0] if plain else higher[0]
                     st['next'] = [st['nextIndex']]
 
@@ -1037,16 +1062,19 @@ def link_stages(quests):
 OBJECTIVE_TYPES = ('ACT', 'DX', 'IX', 'DIS', 'PCL', 'ASK', 'PUT')
 
 
-def direct(block, quest=None):
+def direct(block, quest=None, bring=False, given=()):
     """A way to a stage that waits on nothing else: it has a step to take, no other quest's progress and no item
     that only an alternative route gives. Another quest not yet past a stage (Sul-Matuul's "Third trial", until Dagoth
-    Ur is dead) is a guard that already holds, not progress to wait for."""
+    Ur is dead) is a guard that already holds, not progress to wait for. bring: an item to have with you counts as part
+    of the step (the way on from a stage, where nothing else is offered), not as another route; given: items the quest
+    has already given you (the package for Caius Cosades), which are no other route's either."""
     if not any(r.get('type') in OBJECTIVE_TYPES for r in block):
         return False
     for r in block:
         if r.get('type') == 'JX' and not (quest and r.get('variable') != quest and r.get('operator') in (52, 53)):
             return False
-        if r.get('type') == 'IX' and r.get('object') == 'player' and not r.get('asked') and any(
+        if not bring and r.get('type') == 'IX' and r.get('object') == 'player' and not r.get('asked') \
+                and r.get('variable') not in given and any(
                 x.get('type') == 'ACT' for x in block):
             # "talk to X once you have the item": the item comes from somewhere else first
             return False

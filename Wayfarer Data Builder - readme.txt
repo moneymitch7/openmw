@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.14
+Wayfarer Data Builder 0.5.15
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -27,6 +27,12 @@ Documents; Chimarvamidium back into Sirilonwe's chest); otherwise that script's 
 it is on, or going to the object. And a death that can come at any time (Pemenie killed) no longer hides the step
 that really comes next: having agreed to take Pemenie to Gnaar Mok, that is the step, and before answering her,
 speaking with her about making a deal.
+
+From 0.5.15, a step that wants you carrying something the quest itself gave you is the way on, not another route:
+Caius Cosades' package with LDM - Context Matters, whose Bacola Closcius tells you where Caius lives only while you
+carry it, and plain Morrowind's Corprus Cure (the Dwemer puzzle box for Divayth Fyr), New Clothes, Deliver Cure
+Disease Potion and others. Likewise bringing something along when nothing else is offered: the strongholds' builders
+with your contract, Dwemer Warbots' scrap metal, Warlords' trophies.
 
 From 0.5.13, a check that another quest hasn't got past a stage yet counts as met, not as something to wait for:
 Sul-Matuul's "Third trial" only checks that Dagoth Ur isn't dead yet, so after Nibani Maesa's seven trials
