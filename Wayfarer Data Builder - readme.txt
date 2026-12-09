@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.15
+Wayfarer Data Builder 0.5.16
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -27,6 +27,11 @@ Documents; Chimarvamidium back into Sirilonwe's chest); otherwise that script's 
 it is on, or going to the object. And a death that can come at any time (Pemenie killed) no longer hides the step
 that really comes next: having agreed to take Pemenie to Gnaar Mok, that is the step, and before answering her,
 speaking with her about making a deal.
+
+From 0.5.16, an answer only counts the questions that can really lead to it. Sul-Matuul asks "Continue"
+with the same answer number when he first sends you to Kogoruhn and when you bring him the three tokens; the
+answer that sets the Third Trial needs the quest further on, so only the second counts, and the tokens (corprus
+weepings, the Dagoth goblet and the Shadow Shield) become the steps before it.
 
 From 0.5.15, a step that wants you carrying something the quest itself gave you is the way on, not another route:
 Caius Cosades' package with LDM - Context Matters, whose Bacola Closcius tells you where Caius lives only while you

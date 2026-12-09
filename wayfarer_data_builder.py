@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.15'
+VERSION = '0.5.16'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -675,6 +675,15 @@ def info_requirements(world, dial, info):
     return reqs
 
 
+def _earlier_stage(got, floor):
+    """Whether a way of asking (its journal conditions) belongs before the stages the answer needs: it needs a quest
+    the answer checks at a lower stage only (Journal X >= 5, where the answer needs X >= 10)."""
+    for kind, name, op, val in got:
+        if kind == '4' and name in floor and op in ('0', '2', '3') and val < floor[name]:
+            return True
+    return False
+
+
 def _askers_items(dial, info, path, reqs):
     """What an answer's question asked of the player: the items to carry and the journal stages to have reached.
     Uvoo Llaren asks "Will you hand it over?" only to someone carrying the Hair Shirt of St. Aralor; Gilvas Barelo
@@ -684,7 +693,10 @@ def _askers_items(dial, info, path, reqs):
     of asking requires (and the answer doesn't already)."""
     choice_paths(dial)
     askers_of = dial.get('_askers') or {}
-    memo = dial.setdefault('_asked_items', {})
+    # the answer's own "has reached" stages: a way of asking it from before these doesn't lead to it
+    floor = {c['name'].lower(): float(c.get('value', 0)) for c in info['conds']
+             if c['kind'] == '4' and (c.get('op') or '0') in ('0', '2', '3')}
+    memo = dial.setdefault('_asked_items', {}).setdefault(info.get('id'), {})
 
     def conds(i):
         return {(c['kind'], c['name'].lower(), c.get('op') or '0', float(c.get('value', 0)))
@@ -697,13 +709,21 @@ def _askers_items(dial, info, path, reqs):
         askers = [a for a in askers_of.get(iid, []) if a in dial['infos']]
         if not askers or depth > 16:
             return memo[iid]
-        out = None
+        ways = []
         for a in askers:
             got = conds(dial['infos'][a]) | asked(a, depth + 1)
             # a question that moves a quest on itself (Journal X 20, then the choice): by the answer, X is at 20,
             # whatever it had to be for the question to be asked
             for q, stage in result_stages(dial['infos'][a].get('result') or ''):
                 got = {c for c in got if not (c[0] == '4' and c[1] == q)} | {('4', q, '0', float(stage))}
+            ways.append(got)
+        # A question from an earlier stage's conversation that happens to use the same answer number: Sul-Matuul's
+        # "Kogoruhn" (Third trial at 5, "Continue" 2) and his riddle (at 10, once you bring the three tokens, also
+        # "Continue" 2). The answer that needs the quest at 10 can't follow the one asked at 5, so that way doesn't
+        # count, or its lack of the tokens would hide them.
+        later = [g for g in ways if not _earlier_stage(g, floor)]
+        out = None
+        for got in (later or ways):
             out = got if out is None else out & got
         memo[iid] = out or set()
         return memo[iid]
