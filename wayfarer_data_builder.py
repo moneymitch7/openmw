@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.16'
+VERSION = '0.5.17'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1063,6 +1063,19 @@ def link_stages(quests):
                             on = t
                             nxt = sorted(nxt + [t])
                         break
+            if nxt and on is None and not st.get('finished') and all(_anytime(stages[t], qid) for t in nxt):
+                # All that follows can come at any point (a kill, a script by a place: Sabotage on Tel Eurus's Mister
+                # Grumbo), none of it the step the quest is waiting on. That is a conversation that names no stage
+                # either (Master Draven, whom the assistant sends you up to see): the first stage above, before those,
+                # with a step of its own.
+                for t in idxs:
+                    if s < t < min(nxt) and not stages[t].get('finished') and any(
+                            holds(blk, qid, s) is not False and direct(blk, qid)
+                            and any(r.get('type') == 'ACT' for r in blk) and not any(r.get('type') == 'DX' for r in blk)
+                            for blk in stages[t]['requirements']):
+                        on = t
+                        nxt = sorted(nxt + [t])
+                        break
             if nxt:
                 st['next'] = nxt
             higher = [t for t in idxs if t > s]
@@ -1080,6 +1093,12 @@ def link_stages(quests):
 
 
 OBJECTIVE_TYPES = ('ACT', 'DX', 'IX', 'DIS', 'PCL', 'ASK', 'PUT')
+
+
+def _anytime(stage, quest):
+    """A stage that can come at any point of the quest: none of its ways needs the quest at or past a stage."""
+    return all(not any(r.get('type') == 'JX' and r.get('variable') == quest and r.get('operator') in (48, 50, 51)
+                       for r in blk) for blk in stage['requirements'])
 
 
 def direct(block, quest=None, bring=False, given=()):

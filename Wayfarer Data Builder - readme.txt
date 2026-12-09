@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.16
+Wayfarer Data Builder 0.5.17
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -27,6 +27,11 @@ Documents; Chimarvamidium back into Sirilonwe's chest); otherwise that script's 
 it is on, or going to the object. And a death that can come at any time (Pemenie killed) no longer hides the step
 that really comes next: having agreed to take Pemenie to Gnaar Mok, that is the step, and before answering her,
 speaking with her about making a deal.
+
+From 0.5.17, when all that could follow a stage is something that can happen at any point (a kill, a
+script by a place), the conversation that names no stage and comes before them is the step to take: Sabotage on
+Tel Eurus sends you up to Master Draven, not straight to Mister Grumbo, and many vanilla Miscellaneous quests (the
+Paralyzed Barbarian, New-Shoes Bragor, the Man Who Spoke to Slaughterfish) get their talking steps back.
 
 From 0.5.16, an answer only counts the questions that can really lead to it. Sul-Matuul asks "Continue"
 with the same answer number when he first sends you to Kogoruhn and when you bring him the three tokens; the
