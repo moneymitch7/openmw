@@ -64,7 +64,8 @@ namespace SceneUtil
         /// @param maxLamps how many lamps keep still shadows at once (1 to sMaxLamps)
         /// @param facesPerFrame how many still faces are drawn in one frame, nearest lamp first (1 to sMaxFacesPerFrame)
         LampShadows(Shader::ShaderManager& shaderManager, int textureUnit, unsigned int stillMask,
-            unsigned int liveMask, int resolution, unsigned int objectMask = 0, std::size_t liveLamps, std::size_t maxLamps = 32, int facesPerFrame = 3 = 4);
+            unsigned int liveMask, int resolution, unsigned int objectMask = 0, std::size_t liveLamps = 4,
+            std::size_t maxLamps = 32, int facesPerFrame = 3);
         ~LampShadows();
 
         /// Binds the face textures to @a receivers (the root state set of what is lit) and adds the culling to
