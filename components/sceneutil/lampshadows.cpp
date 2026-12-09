@@ -37,9 +37,9 @@ namespace SceneUtil
         const std::array<osg::Vec3f, 6> sFaceUps = { osg::Vec3f(0, -1, 0), osg::Vec3f(0, -1, 0), osg::Vec3f(0, 0, 1),
             osg::Vec3f(0, 0, -1), osg::Vec3f(0, -1, 0), osg::Vec3f(0, -1, 0) };
 
-        // Still faces drawn in one frame, nearest lamp first: spreads a room's worth over a few frames as it loads. Each
-        // face draws everything in the lamp's reach, so a frame drawing two whole lamps (twelve faces) at once hitched.
-        constexpr int sFacesDrawnPerFrame = 3;
+        // Still faces are drawn a few a frame (lamp shadow faces per frame), nearest lamp first: that spreads a room's
+        // worth over several frames as it loads. Each face draws everything in the lamp's reach, so on a slower machine a
+        // frame drawing two whole lamps (twelve faces) at once hitched; a faster one draws them without a stutter.
         constexpr unsigned int sAllFaces = 0x3fu;
 
         // A lamp that has moved this many times is left without shadows (it is carried along by something).
@@ -194,19 +194,22 @@ namespace SceneUtil
     }
 
     LampShadows::LampShadows(Shader::ShaderManager& shaderManager, int textureUnit, unsigned int stillMask,
-        unsigned int liveMask, int resolution, unsigned int objectMask, std::size_t liveLamps)
-        : mStill(sMaxLamps)
+        unsigned int liveMask, int resolution, unsigned int objectMask, std::size_t liveLamps, std::size_t maxLamps,
+        int facesPerFrame)
+        : mStill(std::clamp<std::size_t>(maxLamps, 1, sMaxLamps))
         , mLive(std::clamp<std::size_t>(liveLamps, 1, sMaxLiveLamps))
         , mStillMask(stillMask)
         , mLiveMask(liveMask)
         , mObjectMask(objectMask & stillMask)
         , mLiveLamps(mLive.size())
+        , mMaxLamps(mStill.size())
+        , mFacesPerFrame(std::clamp(facesPerFrame, 1, sMaxFacesPerFrame))
         , mResolution(resolution)
         , mTextureUnit(textureUnit)
         // a texel and a half of margin round each face, so filtering near its edge stays on it
         , mTanHalfFov(1.f / (1.f - 3.f / static_cast<float>(resolution)))
     {
-        mStillTexture = makeFaceTexture(resolution, sMaxLamps);
+        mStillTexture = makeFaceTexture(resolution, mMaxLamps);
         mLiveTexture = makeFaceTexture(resolution, mLiveLamps);
 
         const auto makeCameras = [&](std::vector<Slot>& slots, osg::Texture2DArray* texture) {
@@ -534,8 +537,8 @@ namespace SceneUtil
         }
         std::sort(candidates.begin(), candidates.end(),
             [](const Candidate& left, const Candidate& right) { return left.mScore < right.mScore; });
-        if (candidates.size() > sMaxLamps)
-            candidates.resize(sMaxLamps);
+        if (candidates.size() > mMaxLamps)
+            candidates.resize(mMaxLamps);
 
         // Keep the lamps that have slots; let go of the ones no longer among the nearest (or gone).
         std::vector<bool> placed(candidates.size(), false);
@@ -607,7 +610,7 @@ namespace SceneUtil
 
         // Draw a few waiting still faces, nearest lamp first. A lamp shades only once all six are drawn (a lamp drawn
         // before and drawing again for a door that moved keeps shading meanwhile, its other faces as they were).
-        int budget = sFacesDrawnPerFrame;
+        int budget = mFacesPerFrame;
         for (const Candidate& candidate : candidates)
         {
             if (budget <= 0)

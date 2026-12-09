@@ -305,6 +305,26 @@ Shaders Settings
    The others' shadows come from what doesn't move only.
 
 .. omw-setting::
+   :title: lamp shadow max lamps
+   :type: int
+   :range: 1 to 128
+   :default: 32
+
+   With :ref:`lamp shadows`, how many lamps keep their shadows at once: the nearest ones. Where many lamps are in reach
+   (a long tunnel lined with candles), fewer lamps swap in and out as the player moves, so fewer have their shadows drawn
+   afresh. Each lamp costs six faces at :ref:`lamp shadow resolution` in video memory.
+
+.. omw-setting::
+   :title: lamp shadow faces per frame
+   :type: int
+   :range: 1 to 48
+   :default: 3
+
+   With :ref:`lamp shadows`, how many faces of lamps' still shadows are drawn in one frame, nearest lamp first. Higher
+   fills a room's lamp shadows in sooner; lower spreads the work over more frames, which can avoid stutter on slower
+   hardware.
+
+.. omw-setting::
    :title: antialias alpha test
    :type: boolean
    :range: true, false

@@ -431,7 +431,9 @@ namespace MWRender
             const unsigned int objectMask = Settings::shaders().mLampShadowClutter ? Mask_Object : 0;
             mLampShadows = std::make_unique<SceneUtil::LampShadows>(shaderManager, unit, Mask_Static | objectMask,
                 Mask_Actor | Mask_Player, Settings::shaders().mLampShadowResolution, objectMask,
-                static_cast<std::size_t>(Settings::shaders().mLampShadowLiveLamps));
+                static_cast<std::size_t>(Settings::shaders().mLampShadowLiveLamps),
+                static_cast<std::size_t>(Settings::shaders().mLampShadowMaxLamps),
+                Settings::shaders().mLampShadowFacesPerFrame.get());
             mLampShadows->install(sceneRoot, mRootNode->getOrCreateStateSet());
         }
 

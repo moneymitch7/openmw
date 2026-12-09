@@ -56,6 +56,10 @@ namespace Settings
         SettingValue<bool> mLampShadowClutter{ mIndex, "Shaders", "lamp shadow clutter" };
         SettingValue<int> mLampShadowLiveLamps{ mIndex, "Shaders", "lamp shadow live lamps",
             makeClampSanitizerInt(1, 8) };
+        SettingValue<int> mLampShadowMaxLamps{ mIndex, "Shaders", "lamp shadow max lamps",
+            makeClampSanitizerInt(1, 128) };
+        SettingValue<int> mLampShadowFacesPerFrame{ mIndex, "Shaders", "lamp shadow faces per frame",
+            makeClampSanitizerInt(1, 48) };
         SettingValue<bool> mAntialiasAlphaTest{ mIndex, "Shaders", "antialias alpha test" };
         SettingValue<bool> mAdjustCoverageForAlphaTest{ mIndex, "Shaders", "adjust coverage for alpha test" };
         SettingValue<bool> mSoftParticles{ mIndex, "Shaders", "soft particles" };

@@ -46,8 +46,11 @@ namespace SceneUtil
     class LampShadows
     {
     public:
-        /// How many lamps keep their still shadows at once (the nearest ones).
-        static constexpr std::size_t sMaxLamps = 32;
+        /// The most lamps that can keep their still shadows at once (the nearest ones; lamp shadow max lamps). 128 lamps
+        /// are 768 layers in the still texture array: every GPU OpenMW runs on takes 2048.
+        static constexpr std::size_t sMaxLamps = 128;
+        /// The most still faces drawn in one frame (lamp shadow faces per frame).
+        static constexpr int sMaxFacesPerFrame = 48;
         /// How many of them can also draw the characters around them each frame (lamp shadow live lamps).
         static constexpr std::size_t sMaxLiveLamps = 8;
         /// Faces start this close to the lamp.
@@ -58,8 +61,10 @@ namespace SceneUtil
         /// @param objectMask the part of @a stillMask that is objects (items, containers, lamps): every one of them
         /// counts as movable (taken, dropped), and a lamp's own object casts none of its shadows. 0: none.
         /// @param liveLamps how many lamps draw the characters around them each frame (1 to sMaxLiveLamps)
+        /// @param maxLamps how many lamps keep still shadows at once (1 to sMaxLamps)
+        /// @param facesPerFrame how many still faces are drawn in one frame, nearest lamp first (1 to sMaxFacesPerFrame)
         LampShadows(Shader::ShaderManager& shaderManager, int textureUnit, unsigned int stillMask,
-            unsigned int liveMask, int resolution, unsigned int objectMask = 0, std::size_t liveLamps = 4);
+            unsigned int liveMask, int resolution, unsigned int objectMask = 0, std::size_t liveLamps, std::size_t maxLamps = 32, int facesPerFrame = 3 = 4);
         ~LampShadows();
 
         /// Binds the face textures to @a receivers (the root state set of what is lit) and adds the culling to
@@ -131,6 +136,8 @@ namespace SceneUtil
         unsigned int mLiveMask;
         unsigned int mObjectMask;
         std::size_t mLiveLamps;
+        std::size_t mMaxLamps;
+        int mFacesPerFrame;
         int mResolution;
         int mTextureUnit;
         float mTanHalfFov;
