@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.17
+Wayfarer Data Builder 0.5.18
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -27,6 +27,12 @@ Documents; Chimarvamidium back into Sirilonwe's chest); otherwise that script's 
 it is on, or going to the object. And a death that can come at any time (Pemenie killed) no longer hides the step
 that really comes next: having agreed to take Pemenie to Gnaar Mok, that is the step, and before answering her,
 speaking with her about making a deal.
+
+From 0.5.18, an ending a script watches for over a stretch of the quest (Nerile Andaren's death, at any point
+of the Crimson Plague) no longer stands in for the next step: reporting back to Nerile Andaren is the step after
+each delivery, and Hannat Zainsubani's escort, the Dwemer Staff and the Expedition to Barzamthuand get theirs too.
+And the step chosen when only endings follow is never one that comes after another ending: Inanius Egg Mine asks
+for the queen, not Avon Oran's bribe, and Sweet Vendetta's report after killing Vidam Deris is no longer the bribe's.
 
 From 0.5.17, when all that could follow a stage is something that can happen at any point (a kill, a
 script by a place), the conversation that names no stage and comes before them is the step to take: Sabotage on

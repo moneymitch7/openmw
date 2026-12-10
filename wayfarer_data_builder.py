@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.17'
+VERSION = '0.5.18'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -769,6 +769,22 @@ def result_stages(result):
         yield pick(m.group(1), m.group(2)).lower(), int(m.group(3))
 
 
+def _watched_ending(st, quest):
+    """A stage that ends the quest when a script sees it happen, at any point of a stretch of it rather than at one
+    stage: Nerile Andaren's death, watched for from the moment the Crimson Plague begins until it is over. Like a
+    death, it isn't the step the quest is waiting on."""
+    if not (st.get('finished') and st['requirements']):
+        return False
+    for blk in st['requirements']:
+        if not any(r.get('type') == 'SCR' for r in blk) or any(
+                r.get('type') in ('ACT', 'ASK', 'PCL', 'IX', 'PUT', 'DIA') for r in blk):
+            return False
+        own = [r.get('operator') for r in blk if r.get('type') == 'JX' and r.get('variable') == quest]
+        if 48 in own or not any(op in (52, 53) for op in own):
+            return False
+    return True
+
+
 def holds(cond_reqs, quest, stage):
     """Do the JX conditions on `quest` hold when it is at `stage`? None when there are none."""
     seen = False
@@ -1039,7 +1055,7 @@ def link_stages(quests):
                         break
             if nxt and not on and not st.get('finished') and all(stages[t].get('finished') for t in nxt) and not any(
                     any(holds(blk, qid, s) for blk in stages[t]['requirements']) for t in nxt
-                    if not _death_ending(stages[t])):
+                    if not _death_ending(stages[t]) and not _watched_ending(stages[t], qid)):
                 # Only ways to end it follow, none of them naming this stage, or only a death that can come at any
                 # time from here (Pemenie killed once you've met her) (Sendus Sathis dead, the job turned down,
                 # Assantus Hansar dead): the step that moves it on is one a script or a conversation takes without
@@ -1049,7 +1065,13 @@ def link_stages(quests):
                 endings = set()
                 for t in nxt:
                     endings |= _conversations(stages[t])
+                # not past an ending that isn't a death or a script's watch (Ilvaalmu set free, before she is met
+                # again in Teyn)
+                before = min([t for t in nxt if not _death_ending(stages[t]) and not _watched_ending(stages[t], qid)],
+                             default=None)
                 for t in idxs:
+                    if before is not None and t > before:
+                        break
                     if t > s and not stages[t].get('finished') and stages[t]['requirements'] and all(
                             holds(blk, qid, s) is None for blk in stages[t]['requirements']):
                         if _sibling_answers(stages[t], st):
