@@ -160,7 +160,7 @@ BASE = {
     # global (renderingmanager)
     "forcePPL": 1, "clamp": 1, "preLightEnv": 0, "classicFalloff": 0,
     "radialFog": 0, "exponentialFog": 0, "skyBlending": 0,
-    "particlePointLighting": 0, "reverseZ": 1, "lampShadows": 0, "heldLightShadows": 0, "mgeFog": 0,
+    "particlePointLighting": 0, "reverseZ": 1, "lampShadows": 0, "heldLightShadows": 0, "mgeFog": 0, "billboard": 0,
     "groundcoverFadeStart": "0.9", "groundcoverFadeEnd": "1.0",
     "groundcoverStompMode": 2, "groundcoverStompIntensity": 1,
     "useOVR_multiview": 0, "numViews": 1, "disableNormals": 0,
@@ -207,6 +207,8 @@ for clustered, shadows, lamp, simple in itertools.product((1, 0), (1, 0), (1, 0)
          "shadow_texture_unit_list": "0,1,2" if shadows else ""}))
 MATRIX.append(("held light shadows only", {"heldLightShadows": 1}))
 MATRIX.append(("lamp shadows only", {"lampShadows": 1}))
+# upstream's camera-facing cards (object paging), with lamp and held-light shadows on
+MATRIX.append(("billboard with lamp shadows", {"billboard": 1, "lampShadows": 1, "heldLightShadows": 1}))
 # material extremes on the default lighting path
 MATRIX.append(("bare material", {k: 0 for k in (
     "diffuseMap", "normalMap", "specularMap", "emissiveMap", "envMap",
