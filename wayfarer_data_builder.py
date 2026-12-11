@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.18'
+VERSION = '0.5.19'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1103,6 +1103,17 @@ def link_stages(quests):
             higher = [t for t in idxs if t > s]
             if higher and not st.get('finished'):
                 if nxt:
+                    first = stages[min(nxt)]
+                    if on is None and s > 0 and first['requirements'] and _anytime(first, qid) and all(
+                            any(r.get('type') == 'SCR' for r in blk) and not any(
+                                r.get('type') in ('ACT', 'ASK') for r in blk) for blk in first['requirements']):
+                        # something a script sees happen at any point (Mister Grumbo killed) isn't the step the quest
+                        # waits on, when a conversation that follows names this very stage (Master Draven, to report
+                        # to now)
+                        on = next((t for t in nxt if any(
+                            any(r.get('type') == 'JX' and r.get('variable') == qid and r.get('operator') == 48
+                                and r.get('value') == s for r in blk) and any(r.get('type') == 'ACT' for r in blk)
+                            for blk in stages[t]['requirements'])), None)
                     st['nextIndex'] = on if on is not None else min(nxt)
                 else:
                     # Nothing says what follows: take the first stage above that can be reached straight away, not

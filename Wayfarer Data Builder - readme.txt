@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.18
+Wayfarer Data Builder 0.5.19
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -27,6 +27,11 @@ Documents; Chimarvamidium back into Sirilonwe's chest); otherwise that script's 
 it is on, or going to the object. And a death that can come at any time (Pemenie killed) no longer hides the step
 that really comes next: having agreed to take Pemenie to Gnaar Mok, that is the step, and before answering her,
 speaking with her about making a deal.
+
+From 0.5.19, something a script sees happen at any point (Mister Grumbo killed, a scout dead) is no longer the
+step to head for when a conversation that names the stage you're at follows it: report to Master Draven in Sabotage on
+Tel Eurus, let Marlene know the thief is gone, tell Servas that Goves left town, thank-yous in Home to Roost, Temple:
+Disembodied and others.
 
 From 0.5.18, an ending a script watches for over a stretch of the quest (Nerile Andaren's death, at any point
 of the Crimson Plague) no longer stands in for the next step: reporting back to Nerile Andaren is the step after
