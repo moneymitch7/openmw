@@ -884,6 +884,7 @@ namespace Shader
             { "lampShadows", "0" },
             { "heldLightShadows", "0" },
             { "mgeFog", "0" },
+            { "billboard", "0" },
         };
     }
 }

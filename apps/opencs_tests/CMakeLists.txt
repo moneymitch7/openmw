@@ -1,7 +1,9 @@
 file(GLOB OPENCS_TESTS_SRC_FILES
     main.cpp
+    model/tools/testsearch.cpp
     model/world/testinfocollection.cpp
     model/world/testscripttext.cpp
+    model/world/testrefidcollection.cpp
     model/world/testuniversalid.cpp
 )
 
