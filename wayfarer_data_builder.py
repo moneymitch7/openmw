@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.19'
+VERSION = '0.5.20'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1098,6 +1098,19 @@ def link_stages(quests):
                         on = t
                         nxt = sorted(nxt + [t])
                         break
+                if on is None:
+                    # Nor one with nothing else to wait on: then the conversations before them that wait only on
+                    # other quests' progress, all of them (Sabotage on Tel Eurus: naming a suspect to Draven once the
+                    # leads, quests of their own, point to one; the journal shows those quests' steps meanwhile)
+                    waits = [t for t in idxs if s < t < min(nxt) and not stages[t].get('finished') and any(
+                        holds(blk, qid, s) is None and any(r.get('type') == 'ACT' for r in blk)
+                        and not any(r.get('type') == 'DX' for r in blk)
+                        and any(r.get('type') == 'JX' and r.get('variable') != qid
+                                and r.get('operator') in (48, 50, 51) for r in blk)
+                        for blk in stages[t]['requirements'])]
+                    if waits:
+                        on = waits[0]
+                        nxt = sorted(nxt + waits)
             if nxt:
                 st['next'] = nxt
             higher = [t for t in idxs if t > s]

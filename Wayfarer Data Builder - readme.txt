@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.19
+Wayfarer Data Builder 0.5.20
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -27,6 +27,11 @@ Documents; Chimarvamidium back into Sirilonwe's chest); otherwise that script's 
 it is on, or going to the object. And a death that can come at any time (Pemenie killed) no longer hides the step
 that really comes next: having agreed to take Pemenie to Gnaar Mok, that is the step, and before answering her,
 speaking with her about making a deal.
+
+From 0.5.20, when all that could follow a stage is something a script sees happen, the conversations before it
+that wait on other quests' progress are the way on, and the journal shows those quests' steps meanwhile: in Sabotage
+on Tel Eurus, the investigation (the leads, Draven's Floating Ruins) instead of "Kill Mister Grumbo". Also the steps
+in between in Meet Mehra Milo, Sixth House Base, Bandits in Suran, The Vampire Hunter, Dwemer Books and others.
 
 From 0.5.19, something a script sees happen at any point (Mister Grumbo killed, a scout dead) is no longer the
 step to head for when a conversation that names the stage you're at follows it: report to Master Draven in Sabotage on
