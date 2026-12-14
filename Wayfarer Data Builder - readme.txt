@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.20
+Wayfarer Data Builder 0.5.21
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -27,6 +27,11 @@ Documents; Chimarvamidium back into Sirilonwe's chest); otherwise that script's 
 it is on, or going to the object. And a death that can come at any time (Pemenie killed) no longer hides the step
 that really comes next: having agreed to take Pemenie to Gnaar Mok, that is the step, and before answering her,
 speaking with her about making a deal.
+
+From 0.5.21, someone a question needs dead before its answer is the step to take first: Ashkhan Kaushad asks "So
+you killed the vampire Calvario?" before naming you Zainab Nerevarine, so the journal says to kill Calvario in Nerano
+Ancestral Tomb, with the marker on him. Likewise the Warlords, Mysterious Killings in Vivec, Estate Sale, Slay Dagoth
+Tanis and some seventy other stages with Tamriel Rebuilt.
 
 From 0.5.20, when all that could follow a stage is something a script sees happen, the conversations before it
 that wait on other quests' progress are the way on, and the journal shows those quests' steps meanwhile: in Sabotage

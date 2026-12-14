@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.20'
+VERSION = '0.5.21'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -685,7 +685,8 @@ def _earlier_stage(got, floor):
 
 
 def _askers_items(dial, info, path, reqs):
-    """What an answer's question asked of the player: the items to carry and the journal stages to have reached.
+    """What an answer's question asked of the player: the items to carry, the people to have killed and the journal
+    stages to have reached.
     Uvoo Llaren asks "Will you hand it over?" only to someone carrying the Hair Shirt of St. Aralor; Gilvas Barelo
     asks about the Apographa only once Mehra Milo has sent you (Mehra Milo and the Lost Prophecies at 20 or more),
     and the answers that set the stage don't repeat the condition. Back up the conversation, through any "Continue"
@@ -700,7 +701,7 @@ def _askers_items(dial, info, path, reqs):
 
     def conds(i):
         return {(c['kind'], c['name'].lower(), c.get('op') or '0', float(c.get('value', 0)))
-                for c in i['conds'] if c['kind'] in ('4', '5')}
+                for c in i['conds'] if c['kind'] in ('4', '5', '6')}
 
     def asked(iid, depth):
         if iid in memo:
@@ -728,7 +729,7 @@ def _askers_items(dial, info, path, reqs):
         memo[iid] = out or set()
         return memo[iid]
 
-    have = {(r['type'], r['variable'], r['operator'], r['value']) for r in reqs if r.get('type') in ('IX', 'JX')}
+    have = {(r['type'], r['variable'], r['operator'], r['value']) for r in reqs if r.get('type') in ('IX', 'JX', 'DX')}
     out = []
     # journal conditions only where the answer has its own on that quest, which the question's make stricter (Gilvas
     # Barelo's answer checks the quest has begun, his question that Mehra Milo has sent you): taking them for answers
@@ -738,7 +739,15 @@ def _askers_items(dial, info, path, reqs):
         if kind == '4' and name not in mine:
             continue
         opn = ord(op) if '0' <= op <= '5' else 48
-        t = 'IX' if kind == '5' else 'JX'
+        t = {'5': 'IX', '6': 'DX'}.get(kind, 'JX')
+        if t == 'DX':
+            # someone the question needs dead (Kaushad asks "So you killed the vampire Calvario?" before the answer
+            # that names you Nerevarine): the step is to kill them first
+            # (only a death the question needs, not one it rules out: "while he's still alive" is no step)
+            needs = (opn in (48, 51) and val >= 1) or (opn == 50 and val >= 0)
+            if needs and (t, name, opn, val) not in have:
+                out.append({'type': 'DX', 'operator': opn, 'value': val, 'variable': name})
+            continue
         if (t, name, opn, val) not in have:
             # 'asked': the step's own item, not another route's (see direct); not written out
             out.append({'type': t, 'operator': opn, 'value': val, 'variable': name, 'object': 'player',
