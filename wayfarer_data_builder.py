@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.21'
+VERSION = '0.5.22'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -433,7 +433,91 @@ def parse_conditions(text, owner):
                 reqs.append({'type': 'DIS', 'variable': owner, 'operator': 52, 'value': 200.0, 'activate': True})
             elif kind == 'death' and owner:
                 reqs.append({'type': 'DX', 'variable': owner, 'operator': 51, 'value': 1.0})
+    if COUNTERS:
+        for m in COUNTER_COND_RE.finditer(text):
+            r = counter_requirement(pick(m.group(1), m.group(2)).lower(), OPS[m.group(3)], float(m.group(4)))
+            if r:
+                reqs.append(r)
     return reqs
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Counters: a global the scripts of people or creatures add one to as each of them dies (or is used), which a quest
+# step then checks. Magical Missions Recharged's fleas each add one to FleaKills when squished, and Edwinna Elbert
+# thanks you once it is 6 or more; Tamriel Rebuilt counts Falengar's gang, Bloodmoon the Skaal village's werewolves.
+# The step is to kill (or use) them: CNT, with the count and the people or creatures that count.
+
+COUNTERS = {}  # global (lower) -> {'how': 'kill' or 'use', 'targets': [object ids]}, worked out in build
+MAX_TARGETS = 16
+COUNTER_COND_RE = re.compile(r'(?<![\w>.])' + ID + CMP, re.I)
+INC_RE = re.compile(r'^set\s+(\w+)\s+to\s+\(?\s*(\w+)\s*\+\s*1\s*\)?\s*$', re.I)
+# globals of the game itself, which a script may add to for its own ends (one mod's death script moves the clock on)
+ENGINE_GLOBALS = {'gamehour', 'day', 'month', 'year', 'dayspassed', 'timescale', 'pcrace', 'pcvampire',
+                  'pcwerewolf', 'pcknownwerewolf', 'pchascrimegold', 'pchasgolddiscount', 'pchasturnin',
+                  'crimegolddiscount', 'crimegoldturnin', 'chargenstate', 'werewolfclawmult', 'npcvoicedistance',
+                  'vampclan', 'pcgold', 'random100', 'monthstorespawn'}
+DEATH_WORDS = ('ondeath', 'getdead', 'gethealth', 'getdeadcount')
+
+
+def find_counters(world, owners):
+    """The globals counted up by people's and creatures' own scripts when they die (or are used): {global: {how,
+    targets}}. Only an increment inside an if on the death (OnDeath, GetHealth) or on being used (OnActivate) counts:
+    a slave's script that counts the freed, or one moving the clock on, says nothing about what to kill."""
+    found = {}
+    for sid, text in world.scripts.items():
+        if '+' not in text:
+            continue
+        objs = [o for o in owners.get(sid) or [] if (world.objects.get(o) or {}).get('type') in ('NPC_', 'CREA')]
+        if not objs:
+            continue
+        declared = {d.lower() for d in DECL_RE.findall(text)}
+        stack = []
+        for raw in text.splitlines():
+            line = strip_comment(raw).strip()
+            if not line:
+                continue
+            low = line.lower()
+            if low.startswith('if') and (len(low) == 2 or not low[2].isalnum()):
+                stack.append(low[2:])
+                continue
+            if low.startswith('elseif') and (len(low) == 6 or not low[6].isalnum()):
+                if stack:
+                    stack[-1] = low[6:]
+                continue
+            if low == 'else' or low.startswith('else ') or low.startswith('else;'):
+                if stack:
+                    stack[-1] = ''
+                continue
+            if low.startswith('endif'):
+                if stack:
+                    stack.pop()
+                continue
+            m = INC_RE.match(line)
+            if not m or m.group(1).lower() != m.group(2).lower():
+                continue
+            g = m.group(1).lower()
+            if g in declared or g in ENGINE_GLOBALS:
+                continue
+            ctx = ' '.join(stack)
+            how = 'kill' if any(w in ctx for w in DEATH_WORDS) else 'use' if 'onactivate' in ctx else None
+            if how:
+                found.setdefault(g, {'kill': [], 'use': []})[how].extend(objs)
+    out = {}
+    for g, ways in found.items():
+        how = 'kill' if ways['kill'] else 'use'
+        targets = list(dict.fromkeys(ways[how]))
+        out[g] = {'how': how, 'targets': targets[:MAX_TARGETS]}
+    return out
+
+
+def counter_requirement(var, op, value):
+    """The step for a condition on a counter: CNT with the count it needs, or None when it isn't one or doesn't ask
+    for a count to be reached (\"none killed yet\" is no step)."""
+    c = COUNTERS.get(var)
+    if not c or not ((op in (48, 51) and value >= 1) or (op == 50 and value >= 0)):
+        return None
+    return {'type': 'CNT', 'variable': var, 'operator': op, 'value': value, 'how': c['how'],
+            'targets': list(c['targets'])}
 
 
 def script_sources(text, owner):
@@ -887,6 +971,8 @@ def build(world):
         if o['script']:
             owners.setdefault(o['script'], []).append(oid)
     setters = variable_setters(world, owners)
+    COUNTERS.clear()
+    COUNTERS.update(find_counters(world, owners))
 
     # dialogue
     for did, d in world.dials.items():
@@ -900,7 +986,11 @@ def build(world):
                 reqs = []
                 for r in info_requirements(world, d, info):
                     if r['type'] == 'VAR':
-                        reqs.extend(resolve_variable(world, owners, setters, r, info.get('actor')) or [])
+                        cnt = not r.get('owner') and counter_requirement(r['variable'], r['operator'], r['value'])
+                        if cnt:
+                            reqs.append(cnt)
+                        else:
+                            reqs.extend(resolve_variable(world, owners, setters, r, info.get('actor')) or [])
                     else:
                         reqs.append(r)
                 add_source(quest, stage, reqs)
@@ -911,7 +1001,7 @@ def build(world):
         objs = owners.get(sid) or [None]
         for owner in objs[:2]:
             for quest, stage, reqs in script_sources(text, owner):
-                if owner and not any(r['type'] in ('DIS', 'DX', 'IX', 'PCL') for r in reqs):
+                if owner and not any(r['type'] in ('DIS', 'DX', 'IX', 'PCL', 'CNT') for r in reqs):
                     # something about the object itself (picking it up, reading it, being near it)
                     reqs = reqs + [{'type': 'DIS', 'variable': owner, 'operator': 52, 'value': 300.0}]
                 reqs = [{'type': 'SCR', 'operator': 48, 'variable': sid, 'script': sid}] + reqs
@@ -1147,7 +1237,7 @@ def link_stages(quests):
                     st['next'] = [st['nextIndex']]
 
 
-OBJECTIVE_TYPES = ('ACT', 'DX', 'IX', 'DIS', 'PCL', 'ASK', 'PUT')
+OBJECTIVE_TYPES = ('ACT', 'DX', 'IX', 'DIS', 'PCL', 'ASK', 'PUT', 'CNT')
 
 
 def _anytime(stage, quest):
@@ -1189,6 +1279,8 @@ def needed_ids(world, quests):
                     elif t == 'PUT':
                         ids.add(r['variable'])
                         ids.add(r['item'])
+                    elif t == 'CNT':
+                        ids.update(r.get('targets') or [])
     return ids
 
 

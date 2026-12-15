@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.21
+Wayfarer Data Builder 0.5.22
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -27,6 +27,13 @@ Documents; Chimarvamidium back into Sirilonwe's chest); otherwise that script's 
 it is on, or going to the object. And a death that can come at any time (Pemenie killed) no longer hides the step
 that really comes next: having agreed to take Pemenie to Gnaar Mok, that is the step, and before answering her,
 speaking with her about making a deal.
+
+From 0.5.22, quests that count kills: a global the scripts of people or creatures add one to as each dies (or is
+used), and that a step checks. Magical Missions Recharged's fleas each add one to FleaKills, and Edwinna Elbert only
+thanks you at six, so the step is now to kill them, with a marker on each, before speaking to her. Likewise the Skaal
+village's werewolves, the Frostmoth smugglers, Barenziah's assassins, the Telvanni councillors for Telvanni Hortator,
+and some fifty quests of Tamriel Rebuilt (Falengar's gang, the Vys-Assanud cultists, Kiseen's smugglers...), Skyrim:
+Home of the Nords, Project Cyrodiil, Death and Taxes and others. Needs Wayfarer's Journal 0.7.38 to show them.
 
 From 0.5.21, someone a question needs dead before its answer is the step to take first: Ashkhan Kaushad asks "So
 you killed the vampire Calvario?" before naming you Zainab Nerevarine, so the journal says to kill Calvario in Nerano
