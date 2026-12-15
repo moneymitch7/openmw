@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.22
+Wayfarer Data Builder 0.5.23
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -34,6 +34,10 @@ thanks you at six, so the step is now to kill them, with a marker on each, befor
 village's werewolves, the Frostmoth smugglers, Barenziah's assassins, the Telvanni councillors for Telvanni Hortator,
 and some fifty quests of Tamriel Rebuilt (Falengar's gang, the Vys-Assanud cultists, Kiseen's smugglers...), Skyrim:
 Home of the Nords, Project Cyrodiil, Death and Taxes and others. Needs Wayfarer's Journal 0.7.38 to show them.
+
+From 0.5.23, a note a script writes at a death ("I have slain one of the war-loving Erabenimsun") says whose deaths
+can write it, so the journal can tell a killing the quest wants (Ranabi, one of the gulakhans Manirai wants dead) from
+one that spoils it (one of the Zainab, while Kaushad wants Calvario dead). Needs Wayfarer's Journal 0.7.43.
 
 From 0.5.21, someone a question needs dead before its answer is the step to take first: Ashkhan Kaushad asks "So
 you killed the vampire Calvario?" before naming you Zainab Nerevarine, so the journal says to kill Calvario in Nerano

@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.22'
+VERSION = '0.5.23'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -457,6 +457,9 @@ ENGINE_GLOBALS = {'gamehour', 'day', 'month', 'year', 'dayspassed', 'timescale',
                   'crimegolddiscount', 'crimegoldturnin', 'chargenstate', 'werewolfclawmult', 'npcvoicedistance',
                   'vampclan', 'pcgold', 'random100', 'monthstorespawn'}
 DEATH_WORDS = ('ondeath', 'getdead', 'gethealth', 'getdeadcount')
+
+
+MAX_CARRIERS = 32
 
 
 def find_counters(world, owners):
@@ -999,12 +1002,19 @@ def build(world):
             continue
         note_given(quests, text)
         objs = owners.get(sid) or [None]
+        # the people and creatures carrying the script, for a note it writes at their death ("I have slain one of the
+        # war-loving Erabenimsun"): whether that death is one the quest of the same name wants, or one that spoils it
+        carriers = sorted(o for o in owners.get(sid) or []
+                          if (world.objects.get(o) or {}).get('type') in ('NPC_', 'CREA'))[:MAX_CARRIERS]
         for owner in objs[:2]:
             for quest, stage, reqs in script_sources(text, owner):
                 if owner and not any(r['type'] in ('DIS', 'DX', 'IX', 'PCL', 'CNT') for r in reqs):
                     # something about the object itself (picking it up, reading it, being near it)
                     reqs = reqs + [{'type': 'DIS', 'variable': owner, 'operator': 52, 'value': 300.0}]
-                reqs = [{'type': 'SCR', 'operator': 48, 'variable': sid, 'script': sid}] + reqs
+                scr = {'type': 'SCR', 'operator': 48, 'variable': sid, 'script': sid}
+                if carriers:
+                    scr['by'] = carriers
+                reqs = [scr] + reqs
                 add_source(quest, stage, reqs)
 
     drop_other_quests_deaths(quests)
