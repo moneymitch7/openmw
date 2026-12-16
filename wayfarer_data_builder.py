@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.28'
+VERSION = '0.5.29'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -374,7 +374,6 @@ def strip_comment(line):
     return ''.join(out)
 
 
-SETJI_RE = re.compile(r'(?:^|[\s>])setjournalindex\s*,?\s*(?:"([^"]+)"|([^\s,"]+))\s*,?\s*(-?\d+)', re.I)
 JOURNAL_RE = re.compile(r'(?:^|[\s>])(?:journal|setjournalindex)\s*,?\s*(?:"([^"]+)"|([^\s,"]+))\s*,?\s*(-?\d+)',
                         re.I)
 ID = r'(?:"([^"]+)"|([\w\'\.\-]+))'
@@ -1022,13 +1021,14 @@ def build(world):
                 q['name'] = name
             quests[did] = q
 
-    # Stages a script or a reply sets without a journal entry (SetJournalIndex): a quest's own step that leaves no
+    # Stages a script or a reply sets without a journal entry (SetJournalIndex, or Journal to an index that has no
+    # entry, which OpenMW sets just the same: Death and Taxes' "Journal DAT_CE_arrows 31"): a quest's own step that leaves no
     # entry but that the next one waits on (Yakety Yak's 21: Hanarai's reply wants it, and only the dock worker's
     # script sets it). Kept, with what sets them, only where a reply or script then wants exactly that stage.
     silent = set()
     for text in [i.get('result') or '' for d in world.dials.values() if d['type'] != 4 for i in d['infos'].values()] \
             + list(world.scripts.values()):
-        for m in SETJI_RE.finditer(text):
+        for m in JOURNAL_RE.finditer(text):  # (Journal to an index with no entry sets it all the same, in OpenMW)
             qid, idx = pick(m.group(1), m.group(2)).lower(), int(m.group(3))
             q = quests.get(qid)
             if q and idx > 0 and idx not in q['stages']:
