@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.23
+Wayfarer Data Builder 0.5.24
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -34,6 +34,16 @@ thanks you at six, so the step is now to kill them, with a marker on each, befor
 village's werewolves, the Frostmoth smugglers, Barenziah's assassins, the Telvanni councillors for Telvanni Hortator,
 and some fifty quests of Tamriel Rebuilt (Falengar's gang, the Vys-Assanud cultists, Kiseen's smugglers...), Skyrim:
 Home of the Nords, Project Cyrodiil, Death and Taxes and others. Needs Wayfarer's Journal 0.7.38 to show them.
+
+From 0.5.24, three ways a step went missing:
+- A question asked again: having told Caius Cosades you won't hand over the package (or won't join the Blades), he
+  asks again, so giving it is still the next step. With Morrowind Extended Cut, whose script can end the main quest's
+  steps at any time, Report to Caius Cosades showed nothing to do after a "no".
+- An ending open all along isn't what a stage leads to: with a mod's other endings for Zainab Nerevarine (open from
+  stage 22), giving Falura Llervu her presents skipped her coming to the yurt. Some forty stages of the original game
+  and a hundred and fifty with Tamriel Rebuilt now show the step in between first (Mages Guild Monopoly, Catch a Spy,
+  Ash Statue, A Contact in the Dark Brotherhood and others).
+- Two outcomes of one script (The Bitter Cup's) aren't one after the other.
 
 From 0.5.23, a note a script writes at a death ("I have slain one of the war-loving Erabenimsun") says whose deaths
 can write it, so the journal can tell a killing the quest wants (Ranabi, one of the gulakhans Manirai wants dead) from

@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.23'
+VERSION = '0.5.24'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -758,6 +758,11 @@ def info_requirements(world, dial, info):
             p = choice_paths(dial).get(info.get('id'))
             if p:
                 act['path'] = sorted(p)  # (worked with while linking stages; not written out)
+                # the journal stages the questions along the way are asked at: Caius Cosades asks again "Are you
+                # ready to give me the package?" at Report to Caius Cosades 11, once you've said no (not written out)
+                act['askedAt'] = sorted({(c['name'].lower(), c.get('op') or '0', float(c.get('value', 0)))
+                                         for iid, _ in p for c in dial['infos'].get(iid, {}).get('conds', [])
+                                         if c['kind'] == '4'})
                 reqs.extend(_askers_items(dial, info, p, reqs))
     return reqs
 
@@ -1027,6 +1032,7 @@ def build(world):
                 for r in block:
                     r.pop('path', None)
                     r.pop('asked', None)
+                    r.pop('askedAt', None)
     return quests
 
 
@@ -1057,12 +1063,28 @@ def _answer_paths(st):
     return out or None
 
 
-def _sibling_answers(a, b):
+def _asked_again(st, quest, stage):
+    """Whether a question that leads to a stage is asked again at this stage of the quest: having told Caius Cosades
+    you won't give him the package (Report to Caius Cosades 11), he asks "Are you ready to give me the package?" once
+    more, so giving it is still what comes next."""
+    for block in st['requirements']:
+        for r in block:
+            for name, op, val in (r.get('askedAt') or []) if r.get('type') == 'ACT' else []:
+                if name == quest and ((op == '0' and stage == val) or (op == '3' and stage >= val)
+                                      or (op == '2' and stage > val)):
+                    return True
+    return False
+
+
+def _sibling_answers(a, b, quest=None, stage=None):
     """Are two stages reached by different answers to the same question somewhere up one conversation (Raryn Ulvel:
     "I accept your offer" or "this is my duty alone", then "Continue"), so that having taken one, the other can't
-    follow? Not two steps of one conversation (Vivec's questions one after another): those share their answers."""
+    follow? Not two steps of one conversation (Vivec's questions one after another): those share their answers. Nor
+    when the question is asked again at the stage the one taken reached (quest and stage: b's)."""
     pa, pb = _answer_paths(a), _answer_paths(b)
     if not pa or not pb:
+        return False
+    if quest is not None and _asked_again(a, quest, stage):
         return False
 
     def clash(x, y):
@@ -1138,7 +1160,7 @@ def link_stages(quests):
                         answered = True
                     else:
                         nxt.append(t)
-                elif None in oks and s > 0 and _sibling_answers(stages[t], st):
+                elif None in oks and s > 0 and _sibling_answers(stages[t], st, qid, s):
                     # the other answer to the question that led here, though it doesn't end the quest (plain
                     # Morrowind's Pemenie turned down): answered all the same, if all that follows is a death
                     sibling_answered = True
@@ -1162,8 +1184,16 @@ def link_stages(quests):
                         on = t
                         nxt = sorted(nxt + [t])
                         break
+            # an ending open already at the stage before isn't one this stage leads to: Zainab Nerevarine's other
+            # endings (paying Kaushad instead), open from 22 on, aren't the step after giving Falura Llervu her presents
+            # (45), which is her coming to the yurt (47, a script)
+            # (endings that can come at any time are left to the rule for those, further on: Brallion's Ring)
+            prev = idxs[i - 1] if i > 0 and idxs[i - 1] > 0 else None
+            if nxt and all(_anytime(stages[t], qid) for t in nxt):
+                prev = None
             if nxt and not on and not st.get('finished') and all(stages[t].get('finished') for t in nxt) and not any(
-                    any(holds(blk, qid, s) for blk in stages[t]['requirements']) for t in nxt
+                    any(holds(blk, qid, s) and not (prev is not None and holds(blk, qid, prev))
+                        for blk in stages[t]['requirements']) for t in nxt
                     if not _death_ending(stages[t]) and not _watched_ending(stages[t], qid)):
                 # Only ways to end it follow, none of them naming this stage, or only a death that can come at any
                 # time from here (Pemenie killed once you've met her) (Sendus Sathis dead, the job turned down,
@@ -1183,9 +1213,14 @@ def link_stages(quests):
                         break
                     if t > s and not stages[t].get('finished') and stages[t]['requirements'] and all(
                             holds(blk, qid, s) is None for blk in stages[t]['requirements']):
-                        if _sibling_answers(stages[t], st):
+                        if _sibling_answers(stages[t], st, qid, s):
                             # another answer to the question that led here (Raryn Ulvel sent away, or taken along
                             # into Mamaea: having sent him away, he is gone, and going with him is not what's next)
+                            continue
+                        if stages[t]['requirements'] == st['requirements'] and not any(
+                                r.get('type') in ('ACT', 'ASK') for blk in st['requirements'] for r in blk):
+                            # the other outcome of the script that led here (The Bitter Cup's sets 25 or 30 by the
+                            # cup); not a conversation, whose steps can look alike (The Black Dart Gang's Narisa Adus)
                             continue
                         # (an item to bring along is part of that step: LDM - Context Matters has Bacola Closcius
                         # tell you where Caius lives only while you carry his package)
