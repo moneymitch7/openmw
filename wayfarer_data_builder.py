@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.29'
+VERSION = '0.5.30'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1403,8 +1403,19 @@ def link_stages(quests):
                     # not one whose every way wants this quest elsewhere than here: Korst Wind-Eye's "Bloodmoon
                     # Prophecy" sets Castle Karstaag's 20 only to those already at 20, so from 10 the way on is 30
                     # ("Castle Karstaag", once the bear hunt is done), not 20, which can't follow
-                    higher = [t for t in higher if not stages[t]['requirements'] or any(
-                        holds(b, qid, s) is not False for b in stages[t]['requirements'])] or higher
+                    can = [t for t in higher if not stages[t]['requirements'] or any(
+                        holds(b, qid, s) is not False for b in stages[t]['requirements'])]
+                    # the other outcome of the very step that reached this stage, when it can't be had any more
+                    # (Project Cyrodiil's alms: asked for a donation, Borgush gro-Ulius either gives (1) or doesn't
+                    # (2), each only while the quest hasn't begun): with nothing else that can follow, this stage is
+                    # where that quest ends. (One that can still be had is tried again: Therana, distracted (30),
+                    # agrees another time (50).)
+                    alts = [t for t in higher if st['requirements'] and any(
+                        b in st['requirements'] for b in stages[t]['requirements'])]
+                    if alts and not can:
+                        st['end'] = True
+                        continue
+                    higher = can or higher
                     plain = [t for t in higher
                              if any(direct(b, qid, given=had) for b in q['stages'][t]['requirements'])]
                     st['nextIndex'] = plain[0] if plain else higher[0]
@@ -1651,6 +1662,8 @@ def write_output(world, quests, out_dir, files):
                 s['nextIndex'] = st['nextIndex']
             if st.get('finished'):
                 s['finished'] = True
+            if st.get('end'):
+                s['end'] = True  # an outcome nothing follows, though the quest isn't marked finished
             e[str(idx)] = s
         qout[qid] = e
 

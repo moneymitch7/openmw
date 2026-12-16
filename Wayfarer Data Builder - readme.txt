@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.29
+Wayfarer Data Builder 0.5.30
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -34,6 +34,11 @@ thanks you at six, so the step is now to kill them, with a marker on each, befor
 village's werewolves, the Frostmoth smugglers, Barenziah's assassins, the Telvanni councillors for Telvanni Hortator,
 and some fifty quests of Tamriel Rebuilt (Falengar's gang, the Vys-Assanud cultists, Kiseen's smugglers...), Skyrim:
 Home of the Nords, Project Cyrodiil, Death and Taxes and others. Needs Wayfarer's Journal 0.7.38 to show them.
+
+From 0.5.30, an outcome nothing follows: when the other result of the same step can't happen any more and nothing
+else can follow, the stage is marked as where that quest ends ("end"), though the game doesn't mark it finished.
+Project Cyrodiil's alms collections (each priest gives or refuses, once), The Paralyzed Barbarian, Bounty: Jarus
+Trasius and others are now complete at either outcome. (Wayfarer's Journal 0.7.51 reads it.)
 
 From 0.5.29, a Journal command to an index with no journal entry counts as a stage too (OpenMW sets the index all
 the same), when a later step waits on it: Death and Taxes' Blocked at Septim's Gate (31) and You Bear the Mark
