@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.25'
+VERSION = '0.5.26'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -763,8 +763,29 @@ def info_requirements(world, dial, info):
                 act['askedAt'] = sorted({(c['name'].lower(), c.get('op') or '0', float(c.get('value', 0)))
                                          for iid, _ in p for c in dial['infos'].get(iid, {}).get('conds', [])
                                          if c['kind'] == '4'})
+                if _closes_topic(dial, info):
+                    act['closes'] = True  # (not written out)
                 reqs.extend(_askers_items(dial, info, p, reqs))
     return reqs
+
+
+def _closes_topic(dial, info):
+    """Whether an answer ends its question for good: its result sets a global that another response of the speaker
+    on the same topic, needing nothing but that, says from then on. Morrowind Extended Cut's Hlireni Indavel, given
+    a dance (or a threat, or Sheogorath's word), sets CS_AldDaedrothSafe and only says "Your friends will be safe here"
+    after that, so her other answers to "Player of the Game" can no longer follow."""
+    sets = {var: value for target, var, value, _ in script_setters(info.get('result') or '') if target is None}
+    if not sets:
+        return False
+    actor = info.get('actor')
+    for iid, other in dial['infos'].items():
+        if other is info or other.get('actor') != actor or _choice_of(other) is not None or not other['conds']:
+            continue
+        if all(c['kind'] == '2' and c['name'].lower() in sets
+               and _compare(sets[c['name'].lower()], ord(c.get('op') or '0'), float(c.get('value', 0)))
+               for c in other['conds']):
+            return True
+    return False
 
 
 def _earlier_stage(got, floor):
@@ -941,6 +962,36 @@ def drop_other_quests_deaths(quests):
                 block[:] = keep
 
 
+FOLLOW_RE = re.compile(r'\b(?:aifollow|getcurrentaipackage|getaipackagedone)\b', re.I)
+
+
+def merge_escorts(quests, world):
+    """Someone who follows you somewhere: their own follow script sets the stage once they have arrived, or once you
+    are in the place with them (Sinnammu Mirpal's, taking her to the Inner Shrine of Ald Daedroth). Read apart, those
+    were "be near Sinnammu" or "go to the Inner Shrine", either one; it is one step, to bring her there. A script on
+    someone runs only while they are near, so the place's way needs them along: the person joins it, and the way that
+    is only being near them goes."""
+    for q in quests.values():
+        for st in q['stages'].values():
+            blocks = st['requirements']
+            if len(blocks) < 2:
+                continue
+            for blk in list(blocks):
+                if len(blk) != 2 or blk[0].get('type') != 'SCR' or blk[1].get('type') != 'DIS':
+                    continue
+                sid, who = blk[0].get('script'), (blk[1].get('variable') or '').lower()
+                if who not in (blk[0].get('by') or []) or not FOLLOW_RE.search(world.scripts.get(sid) or ''):
+                    continue
+                places = [b for b in blocks if b is not blk and b and b[0].get('type') == 'SCR'
+                          and b[0].get('script') == sid and any(r.get('type') == 'PCL' for r in b)
+                          and not any(r.get('type') in ('DIS', 'DX') for r in b)]
+                if not places:
+                    continue
+                for b in places:
+                    b.append(dict(blk[1]))
+                blocks.remove(blk)
+
+
 def build(world):
     quests = {}
     for did, d in world.dials.items():
@@ -1023,6 +1074,7 @@ def build(world):
                 add_source(quest, stage, reqs)
 
     drop_other_quests_deaths(quests)
+    merge_escorts(quests, world)
 
     link_stages(quests)
     for q in quests.values():
@@ -1033,6 +1085,7 @@ def build(world):
                     r.pop('path', None)
                     r.pop('asked', None)
                     r.pop('askedAt', None)
+                    r.pop('closes', None)
     return quests
 
 
@@ -1096,6 +1149,12 @@ def _sibling_answers(a, b, quest=None, stage=None):
     return all(clash(x, y) for x in pa for y in pb)
 
 
+def _closed(st):
+    """Every way to the stage is an answer that ends its question for good (see _closes_topic)."""
+    return bool(st['requirements']) and all(
+        any(r.get('type') == 'ACT' and r.get('closes') for r in blk) for blk in st['requirements'])
+
+
 def _conversations(st):
     """The people and topics a stage is reached by speaking of."""
     return {(r.get('object'), (r.get('variable') or '').lower())
@@ -1148,6 +1207,12 @@ def link_stages(quests):
                 if t <= s:
                     continue
                 oks = [holds(block, qid, s) for block in stages[t]['requirements']]
+                if any(oks) and _closed(st) and _sibling_answers(stages[t], st):
+                    # another answer to a question this stage's answer ended for good (Morrowind Extended Cut's
+                    # Hlireni Indavel: having danced for her, threatening her is no longer on offer); answered, so a
+                    # script that names no stage moves it on (Sinnammu Mirpal brought to the Inner Shrine)
+                    answered = True
+                    continue
                 if any(oks):
                     nxt.append(t)
                 # A way to end the quest that names no stage of it (Ranis Athrys taking Manwe's dues: the game tries

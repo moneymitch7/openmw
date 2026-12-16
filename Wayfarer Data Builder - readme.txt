@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.25
+Wayfarer Data Builder 0.5.26
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -34,6 +34,15 @@ thanks you at six, so the step is now to kill them, with a marker on each, befor
 village's werewolves, the Frostmoth smugglers, Barenziah's assassins, the Telvanni councillors for Telvanni Hortator,
 and some fifty quests of Tamriel Rebuilt (Falengar's gang, the Vys-Assanud cultists, Kiseen's smugglers...), Skyrim:
 Home of the Nords, Project Cyrodiil, Death and Taxes and others. Needs Wayfarer's Journal 0.7.38 to show them.
+
+From 0.5.26, two things about following someone:
+- An escort is one step: "Bring Sinnammu Mirpal to Ald Daedroth, Inner Shrine", not "go to Sinnammu Mirpal" or "go
+  to the Inner Shrine", either one. Their follow script sets the stage once they arrive, or once you are in the place
+  with them; both ways are now the one step. Also Huleeya, Itermerel, Tarvyn Faren, Saprius Entius, Falura Llervu
+  and Hides-His-Foot.
+- An answer that ends its question for good: Morrowind Extended Cut's Hlireni Indavel, once you've danced for her
+  (or threatened her, or given Sheogorath's word), only says "Your friends will be safe here", so her other answers
+  are no longer listed as what comes next; taking Sinnammu to the Inner Shrine is.
 
 From 0.5.25, a conversation that is a way round isn't the only way on: after Sinnammu Mirpal agrees to come to Ald
 Daedroth, talking Hlireni Indavel round ("Player of the Game") is one way to make it safe, but taking Sinnammu to
