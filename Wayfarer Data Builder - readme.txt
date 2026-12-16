@@ -35,6 +35,13 @@ village's werewolves, the Frostmoth smugglers, Barenziah's assassins, the Telvan
 and some fifty quests of Tamriel Rebuilt (Falengar's gang, the Vys-Assanud cultists, Kiseen's smugglers...), Skyrim:
 Home of the Nords, Project Cyrodiil, Death and Taxes and others. Needs Wayfarer's Journal 0.7.38 to show them.
 
+From 0.5.31, an answer only a faction's members get, from the same person on the same topic, isn't the next step
+after the answer everyone else got: Hlaren Ramoran, Miner Arobar, Garisa Llethri and Brara Morvayn agreeing to name
+you Hortator (50) is where their parts of Redoran Hortator end, not a step before their answer for Redorans (60). The
+journal showed "Ask Hlaren Ramoran about Redoran Hortator" after he had agreed. Likewise Master Vaerin turning you
+down as a Temple pawn is his Temple version of turning you down, so the step after it is winning his vote.
+(Wayfarer's Journal 0.7.52 needed for the journal to stop there.)
+
 From 0.5.30, an outcome nothing follows: when the other result of the same step can't happen any more and nothing
 else can follow, the stage is marked as where that quest ends ("end"), though the game doesn't mark it finished.
 Project Cyrodiil's alms collections (each priest gives or refuses, once), The Paralyzed Barbarian, Bounty: Jarus

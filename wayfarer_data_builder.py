@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.30'
+VERSION = '0.5.31'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1203,6 +1203,25 @@ def _members_only(a, b):
     return True
 
 
+def _members_route(a, b):
+    """Is stage a reached only by answers a faction's members are given, by the speaker and topic that already gave
+    stage b without asking membership? Then a is the members' version of what b already is, not what follows it
+    (Hlaren Ramoran names a Redoran his Hortator outright (60); having named an outsider on Athyn Sarethi's word
+    (50), there's no more to ask him). Only when membership is all a asks beyond what b asked: Edwinna Elbert's
+    thanks for the stolen book (mg_stealbook 100) also want the book, so that is the way on from being asked for it.
+    One such answer is enough: Brara Morvayn also names a Redoran who cleared Morvayn Manor (60), but that is still
+    the members' version of the vote she gave at 50."""
+    def key(r):
+        return (r.get('type'), r.get('object'), (r.get('variable') or '').lower(), r.get('operator'), r.get('value'),
+                r.get('choice'))
+    plain = [{key(r) for r in blk} for blk in b['requirements'] if not any(r.get('type') == 'PFX' for r in blk)]
+    if not a['requirements'] or not plain:
+        return False
+    if any(len([r for r in blk if r.get('type') == 'ACT']) != 1 or not any(r.get('type') == 'PFX' for r in blk)
+           for blk in a['requirements']):
+        return False
+    return any(any({key(r) for r in blk if r.get('type') != 'PFX'} <= p for p in plain) for blk in a['requirements'])
+
 def _closed(st):
     """Every way to the stage is an answer that ends its question for good (see _closes_topic)."""
     return bool(st['requirements']) and all(
@@ -1412,10 +1431,11 @@ def link_stages(quests):
                     # agrees another time (50).)
                     alts = [t for t in higher if st['requirements'] and any(
                         b in st['requirements'] for b in stages[t]['requirements'])]
-                    if alts and not can:
+                    members = [t for t in can if _members_route(stages[t], st)]
+                    if (alts or members) and not [t for t in can if t not in members]:
                         st['end'] = True
                         continue
-                    higher = can or higher
+                    higher = [t for t in can if t not in members] or can or higher
                     plain = [t for t in higher
                              if any(direct(b, qid, given=had) for b in q['stages'][t]['requirements'])]
                     st['nextIndex'] = plain[0] if plain else higher[0]
