@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.26'
+VERSION = '0.5.27'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -227,6 +227,8 @@ class World:
                         info['race'] = zstr(sdata).lower()
                     elif sname == b'ANAM':
                         info['cell'] = zstr(sdata)
+                    elif sname == b'DNAM':
+                        info['pcfaction'] = zstr(sdata).lower()  # said only to a member of this faction
                     elif sname == b'NAME':
                         info['text'] = zstr(sdata)
                     elif sname == b'BNAM':
@@ -736,6 +738,11 @@ def info_requirements(world, dial, info):
             # fake soul gem is in it). Worked out later into what the player does to set it (resolve_variables).
             reqs.append({'type': 'VAR', 'operator': opn, 'value': val, 'variable': name,
                          'owner': info['actor'] if kind == '3' else None})
+    pcf = info.get('pcfaction')
+    if pcf and pcf != 'ffff':
+        # only for a member of a faction (Hlaren Ramoran names a Redoran his Hortator outright; an outsider is told he
+        # needs Athyn Sarethi's word first): a route of its own, not the way on for everyone
+        reqs.append({'type': 'PFX', 'operator': 48, 'variable': pcf})
     act = None
     if info.get('actor'):
         act = {'type': 'ACT', 'operator': 48, 'variable': topic, 'object': info['actor']}
@@ -1149,6 +1156,33 @@ def _sibling_answers(a, b, quest=None, stage=None):
     return all(clash(x, y) for x in pa for y in pb)
 
 
+def _members_only(a, b):
+    """Is stage a reached only by answers given to a faction's members, which stage b was reached by giving the same
+    answer to the same speaker, as an outsider?"""
+    def answers(st, member):
+        out = set()
+        for blk in st['requirements']:
+            acts = [r for r in blk if r.get('type') == 'ACT' and 'choice' in r]
+            if len(acts) != 1:
+                return None
+            pf = {r['variable'] for r in blk if r.get('type') == 'PFX'}
+            if member and not pf:
+                return None
+            out.add((acts[0]['object'], (acts[0].get('variable') or '').lower(), acts[0]['choice'],
+                     frozenset(pf)))
+        return out or None
+    wa = answers(a, True)
+    if not wa:
+        return False
+    wb = [blk for blk in b['requirements']]
+    for obj, topic, n, pf in wa:
+        if not any(any(r.get('type') == 'ACT' and r.get('object') == obj and (r.get('variable') or '').lower() == topic
+                       and r.get('choice') == n for r in blk) and not any(
+                r.get('type') == 'PFX' and r['variable'] in pf for r in blk) for blk in wb):
+            return False
+    return True
+
+
 def _closed(st):
     """Every way to the stage is an answer that ends its question for good (see _closes_topic)."""
     return bool(st['requirements']) and all(
@@ -1207,6 +1241,10 @@ def link_stages(quests):
                 if t <= s:
                     continue
                 oks = [holds(block, qid, s) for block in stages[t]['requirements']]
+                if _members_only(stages[t], st):
+                    # what the same answer gets a member of a faction, where this stage is what an outsider got (Hlaren
+                    # Ramoran names a Redoran his Hortator outright; to an outsider he says to win Athyn Sarethi first)
+                    continue
                 if any(oks) and _closed(st) and _sibling_answers(stages[t], st):
                     # another answer to a question this stage's answer ended for good (Morrowind Extended Cut's
                     # Hlireni Indavel: having danced for her, threatening her is no longer on offer); answered, so a
@@ -1341,6 +1379,7 @@ def link_stages(quests):
                     # Nothing says what follows: take the first stage above that can be reached straight away, not
                     # one on another route (its steps wait on another quest's progress or the alternative's items).
                     had = {i for i, g in (q.get('given') or {}).items() if g <= s}
+                    higher = [t for t in higher if not _members_only(stages[t], st)] or higher
                     plain = [t for t in higher
                              if any(direct(b, qid, given=had) for b in q['stages'][t]['requirements'])]
                     st['nextIndex'] = plain[0] if plain else higher[0]
