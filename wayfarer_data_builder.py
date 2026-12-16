@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.27'
+VERSION = '0.5.28'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -374,6 +374,7 @@ def strip_comment(line):
     return ''.join(out)
 
 
+SETJI_RE = re.compile(r'(?:^|[\s>])setjournalindex\s*,?\s*(?:"([^"]+)"|([^\s,"]+))\s*,?\s*(-?\d+)', re.I)
 JOURNAL_RE = re.compile(r'(?:^|[\s>])(?:journal|setjournalindex)\s*,?\s*(?:"([^"]+)"|([^\s,"]+))\s*,?\s*(-?\d+)',
                         re.I)
 ID = r'(?:"([^"]+)"|([\w\'\.\-]+))'
@@ -1021,6 +1022,19 @@ def build(world):
                 q['name'] = name
             quests[did] = q
 
+    # Stages a script or a reply sets without a journal entry (SetJournalIndex): a quest's own step that leaves no
+    # entry but that the next one waits on (Yakety Yak's 21: Hanarai's reply wants it, and only the dock worker's
+    # script sets it). Kept, with what sets them, only where a reply or script then wants exactly that stage.
+    silent = set()
+    for text in [i.get('result') or '' for d in world.dials.values() if d['type'] != 4 for i in d['infos'].values()] \
+            + list(world.scripts.values()):
+        for m in SETJI_RE.finditer(text):
+            qid, idx = pick(m.group(1), m.group(2)).lower(), int(m.group(3))
+            q = quests.get(qid)
+            if q and idx > 0 and idx not in q['stages']:
+                q['stages'][idx] = {'requirements': [], 'silent': True}
+                silent.add((qid, idx))
+
     def add_source(quest, stage, reqs):
         q = quests.get(quest)
         if not q:
@@ -1082,6 +1096,12 @@ def build(world):
 
     drop_other_quests_deaths(quests)
     merge_escorts(quests, world)
+    wanted = {(r['variable'], r['value']) for q in quests.values() for st in q['stages'].values()
+              for blk in st['requirements'] for r in blk if r.get('type') == 'JX' and r.get('operator') == 48}
+    for qid, idx in silent:
+        st = quests[qid]['stages'].get(idx)
+        if st is not None and (not st['requirements'] or (qid, float(idx)) not in wanted):
+            del quests[qid]['stages'][idx]
 
     link_stages(quests)
     for q in quests.values():
@@ -1380,6 +1400,11 @@ def link_stages(quests):
                     # one on another route (its steps wait on another quest's progress or the alternative's items).
                     had = {i for i, g in (q.get('given') or {}).items() if g <= s}
                     higher = [t for t in higher if not _members_only(stages[t], st)] or higher
+                    # not one whose every way wants this quest elsewhere than here: Korst Wind-Eye's "Bloodmoon
+                    # Prophecy" sets Castle Karstaag's 20 only to those already at 20, so from 10 the way on is 30
+                    # ("Castle Karstaag", once the bear hunt is done), not 20, which can't follow
+                    higher = [t for t in higher if not stages[t]['requirements'] or any(
+                        holds(b, qid, s) is not False for b in stages[t]['requirements'])] or higher
                     plain = [t for t in higher
                              if any(direct(b, qid, given=had) for b in q['stages'][t]['requirements'])]
                     st['nextIndex'] = plain[0] if plain else higher[0]

@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.27
+Wayfarer Data Builder 0.5.28
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -34,6 +34,13 @@ thanks you at six, so the step is now to kill them, with a marker on each, befor
 village's werewolves, the Frostmoth smugglers, Barenziah's assassins, the Telvanni councillors for Telvanni Hortator,
 and some fifty quests of Tamriel Rebuilt (Falengar's gang, the Vys-Assanud cultists, Kiseen's smugglers...), Skyrim:
 Home of the Nords, Project Cyrodiil, Death and Taxes and others. Needs Wayfarer's Journal 0.7.38 to show them.
+
+From 0.5.28, two gaps found by playing every stage of every quest:
+- A stage the next step can't follow from: when nothing says what comes next, the one picked is no longer one whose
+  every way wants the quest elsewhere than where it is. Castle Karstaag at 10 waited on 20, which Korst Wind-Eye
+  only sets for those already at 20; the way on is 30, "Castle Karstaag", once the bear hunt is done.
+- Stages set without a journal entry (SetJournalIndex) that a later step waits on are kept, with what sets them, so
+  the step before shows (Finding Their Way's 62: be near Alvu Sareleth, then he speaks to you).
 
 From 0.5.27, an answer given only to a faction's members: asked for his vote as Hortator, Hlaren Ramoran names a
 Redoran outright, but tells an outsider he doesn't trust them; then the step is to win Athyn Sarethi's word, which
