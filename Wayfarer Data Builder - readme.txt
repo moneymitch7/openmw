@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.5.24
+Wayfarer Data Builder 0.5.25
 ============================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -34,6 +34,11 @@ thanks you at six, so the step is now to kill them, with a marker on each, befor
 village's werewolves, the Frostmoth smugglers, Barenziah's assassins, the Telvanni councillors for Telvanni Hortator,
 and some fifty quests of Tamriel Rebuilt (Falengar's gang, the Vys-Assanud cultists, Kiseen's smugglers...), Skyrim:
 Home of the Nords, Project Cyrodiil, Death and Taxes and others. Needs Wayfarer's Journal 0.7.38 to show them.
+
+From 0.5.25, a conversation that is a way round isn't the only way on: after Sinnammu Mirpal agrees to come to Ald
+Daedroth, talking Hlireni Indavel round ("Player of the Game") is one way to make it safe, but taking Sinnammu to
+the Inner Shrine is what the quest waits on, and it was never shown. When every next step is an answer in
+conversations and all of them lead on to one stage a script sets, that stage can follow straight away too.
 
 From 0.5.24, three ways a step went missing:
 - A question asked again: having told Caius Cosades you won't hand over the package (or won't join the Blades), he

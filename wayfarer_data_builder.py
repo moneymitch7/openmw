@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.24'
+VERSION = '0.5.25'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1280,6 +1280,47 @@ def link_stages(quests):
                              if any(direct(b, qid, given=had) for b in q['stages'][t]['requirements'])]
                     st['nextIndex'] = plain[0] if plain else higher[0]
                     st['next'] = [st['nextIndex']]
+        _detours(qid, q)
+
+
+def _detours(qid, q):
+    """Steps that are a way round, not the way on: when everything that can follow a stage leads on to one stage a
+    script sets, and that stage doesn't wait on any of them, it can follow straight away too. Ahemmusa Nerevarine:
+    after Sinnammu Mirpal agrees to come, the talk with Hlireni Indavel ("Player of the Game") is one way to make Ald
+    Daedroth safe, but taking Sinnammu to the Inner Shrine (stage 40) is what the quest waits on."""
+    stages = q['stages']
+    idxs = sorted(stages)
+    def onward(t, seen):
+        for u in stages[t].get('next') or []:
+            if u not in seen:
+                seen.add(u)
+                onward(u, seen)
+        return seen
+    for s in idxs:
+        st = stages[s]
+        nxt = st.get('next') or []
+        if s <= 0 or st.get('finished') or not nxt or any(stages[t].get('finished') for t in nxt):
+            continue
+        # (only several answers in conversations as the ways round: a script's steps, an escort arriving, or the one
+        # conversation that moves things on, are the way on)
+        if len(nxt) < 2 or not all(stages[t]['requirements'] and all(any(r.get('type') in ('ACT', 'ASK') for r in blk)
+                                                      for blk in stages[t]['requirements']) for t in nxt):
+            continue
+        common = None
+        for t in nxt:
+            reach = onward(t, set())
+            common = reach if common is None else common & reach
+        for c in sorted(common or ()):
+            if c in nxt or stages[c].get('finished'):
+                continue
+            blocks = stages[c]['requirements']
+            if blocks and all(any(r.get('type') in ('ACT', 'ASK') for r in blk) for blk in blocks):
+                continue  # another conversation on the way round (plain Morrowind's Ordinators at Ald Daedroth)
+            if blocks and all(any(r.get('type') == 'SCR' for r in blk)
+                              and not any(r.get('type') in ('ACT', 'ASK') for r in blk)
+                              and holds(blk, qid, s) is None for blk in blocks):
+                st['next'] = sorted(nxt + [c])
+            break
 
 
 OBJECTIVE_TYPES = ('ACT', 'DX', 'IX', 'DIS', 'PCL', 'ASK', 'PUT', 'CNT')
