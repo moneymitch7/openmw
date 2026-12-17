@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.5.31'
+VERSION = '0.6.0'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -164,6 +164,24 @@ def records(path, wanted):
                 f.seek(size, 1)
 
 
+def place_info(dial, iid, prev):
+    """Where a dialogue line goes in the order the game searches its topic, as OpenMW orders them
+    (components/esm3/infoorder.hpp): in place when its previous-link is unchanged, else just after that line, or at the
+    end when that line isn't known; an empty previous-link puts it first."""
+    order, prevs = dial['order'], dial['prev']
+    if iid in prevs and prevs[iid] == prev:
+        return
+    if iid in prevs:
+        order.remove(iid)
+    prevs[iid] = prev
+    if not prev:
+        order.insert(0, iid)
+    elif prev in prevs:
+        order.insert(order.index(prev) + 1, iid)
+    else:
+        order.append(iid)
+
+
 class World:
     def __init__(self):
         self.files = []           # lowercase names, in load order
@@ -173,6 +191,7 @@ class World:
         self.inventory = {}       # holder id (lower) -> {item id (lower): count}
         self.refs = {}            # (file index, ref index) -> (object id, cell, pos) or None (deleted)
         self.travel = {}          # npc or creature id (lower) -> [{'pos': (x, y, z), 'cell': interior name or None}]
+        self.script_locals = {}   # script id (lower) -> its local variables (lower)
 
     # first pass: everything but the cells
     def read_records(self, index, path):
@@ -201,7 +220,8 @@ class World:
                 key = did.lower()
                 d = self.dials.get(key)
                 if d is None:
-                    d = {'type': dtype, 'name': did, 'infos': {}}
+                    # order: the info ids as the game searches them; prev: each one's previous-link (PNAM)
+                    d = {'type': dtype, 'name': did, 'infos': {}, 'order': [], 'prev': {}}
                     self.dials[key] = d
                 elif dtype is not None:
                     d['type'] = dtype
@@ -217,6 +237,9 @@ class World:
                         info['id'] = zstr(sdata)
                     elif sname == b'DATA' and len(sdata) >= 12:
                         info['index'] = struct.unpack_from('<i', sdata, 4)[0]
+                        info['rank'], info['gender'], info['pcrank'] = struct.unpack_from('<bbb', sdata, 8)
+                    elif sname == b'PNAM':
+                        info['prev'] = zstr(sdata)
                     elif sname == b'ONAM':
                         info['actor'] = zstr(sdata).lower()
                     elif sname == b'FNAM':
@@ -250,26 +273,32 @@ class World:
                 iid = info.get('id')
                 if not iid:
                     continue
+                place_info(current_dial, iid, info.get('prev') or '')
                 if deleted:
                     current_dial['infos'].pop(iid, None)
                 else:
                     current_dial['infos'][iid] = info
                 continue
             if rtype == b'SCPT':
-                sid, text = None, ''
+                sid, text, names = None, '', []
                 for sname, sdata in sub:
                     if sname == b'SCHD':
                         sid = zstr(sdata[:32])
                     elif sname == b'SCTX':
                         text = sdata.decode(TEXT_ENCODING, errors='replace')
+                    elif sname == b'SCVR':
+                        names = [x.decode(TEXT_ENCODING, errors='replace').lower() for x in sdata.split(b'\0') if x]
                 if sid:
                     if deleted:
                         self.scripts.pop(sid.lower(), None)
+                        self.script_locals.pop(sid.lower(), None)
                     else:
                         self.scripts[sid.lower()] = text
+                        self.script_locals[sid.lower()] = names
                 continue
             # objects
             oid, name, script, inv = None, '', None, None
+            who = {}  # an NPC's race, class, faction, rank and sex: whom a line is said by
             dests = []  # travel service: DODT (where you arrive), then DNAM (the interior, if not outside)
             for sname, sdata in sub:
                 if sname == b'NAME':
@@ -284,6 +313,16 @@ class World:
                     count = struct.unpack_from('<i', sdata)[0]
                     item = zstr(sdata[4:36]).lower()
                     inv[item] = inv.get(item, 0) + abs(count)
+                elif rtype == b'NPC_' and sname == b'RNAM':
+                    who['race'] = zstr(sdata).lower()
+                elif rtype == b'NPC_' and sname == b'CNAM':
+                    who['class'] = zstr(sdata).lower()
+                elif rtype == b'NPC_' and sname == b'ANAM':
+                    who['faction'] = zstr(sdata).lower()
+                elif rtype == b'NPC_' and sname == b'NPDT':
+                    who['rank'] = sdata[46] if len(sdata) >= 52 else (sdata[4] if len(sdata) >= 12 else 0)
+                elif rtype == b'NPC_' and sname == b'FLAG' and len(sdata) >= 4:
+                    who['female'] = bool(struct.unpack_from('<I', sdata)[0] & 1)
                 elif sname == b'DODT' and len(sdata) >= 12 and rtype in (b'NPC_', b'CREA'):
                     dests.append({'pos': struct.unpack_from('<fff', sdata), 'cell': None})
                 elif sname == b'DNAM' and dests and rtype in (b'NPC_', b'CREA'):
@@ -302,6 +341,8 @@ class World:
                 else:
                     self.travel.pop(key, None)
             self.objects[key] = {'type': rtype.decode(), 'name': name, 'script': script}
+            if who:
+                self.objects[key].update(who)
             if rtype in HOLDER_TYPES:
                 if inv:
                     self.inventory[key] = inv
@@ -1665,6 +1706,310 @@ def move_targets(world):
     return found
 
 
+# ---- Talk checks (from 0.6.0): which conversations can move each quest on, as the game would search them ----
+# The game says the first line of a topic whose conditions all hold, so a line that moves a quest on is only said
+# when no line before it holds. The journal checks this with what it can see in game (quest stages, what you carry,
+# who is dead, your factions, globals), so it doesn't send you to someone who would say something else: Hlaren
+# Ramoran, once he has agreed, says "You have my vote" before his answer for Redorans can come.
+
+TALK_OPS = {'0': lambda a, b: a == b, '1': lambda a, b: a != b, '2': lambda a, b: a > b, '3': lambda a, b: a >= b,
+            '4': lambda a, b: a < b, '5': lambda a, b: a <= b}
+QUIET_FUNCS = {'48', '49', '62'}  # detected, alarmed, attacked: never while you talk
+
+
+def _code_lines(result):
+    return '\n'.join(strip_comment(l) for l in (result or '').splitlines())
+
+
+def _talk_searches(world):
+    """the searches the game makes: each topic on its own, the greetings 0-9 as one, in the order it searches them"""
+    out = {}
+    greet = []
+    for key in sorted(world.dials):
+        d = world.dials[key]
+        lines = [d['infos'][i] for i in d['order'] if i in d['infos']]
+        if d['type'] == 0:
+            out[key] = (d['name'], lines)
+        elif d['type'] == 2:
+            greet.extend(lines)
+    out['#greeting'] = ('', greet)
+    for key, (_, lines) in out.items():
+        for n, info in enumerate(lines):
+            code = _code_lines(info.get('result'))
+            info['_t'], info['_n'] = key, n
+            info['_sets'] = list(result_stages(code))
+            info['_offers'] = {int(x) for m in CHOICE_LINE_RE.finditer(code) for x in CHOICE_NUM_RE.findall(m.group(1))}
+            info['_choice'] = next((int(c.get('value', 0)) for c in info['conds']
+                                    if c['kind'] == '1' and c['func'] == '50'), None)
+    return out
+
+
+def _speaker(world, actor):
+    o = world.objects.get(actor) if actor else None
+    if not o:
+        return {'id': actor} if actor else None
+    return dict(o, id=actor)
+
+
+def _line_parts(world, info, sp):
+    """A line said by speaker sp (None: anyone the line's filters allow): False if it can't be, else its conditions
+    the journal checks in game ('J quest op value' and so on) and whether any can't be checked (unsure)."""
+    unsure = False
+    dyn = []
+    loc = world.script_locals.get((sp or {}).get('script') or '', ())
+    if sp is None:
+        if info.get('actor') or info.get('race') or info.get('class') or info.get('faction') or info.get('cell'):
+            unsure = True
+    else:
+        if info.get('actor') and info['actor'] != sp['id']:
+            return False, None
+        for k in ('race', 'class'):
+            if info.get(k) and info[k] != sp.get(k):
+                return False, None
+        if info.get('faction'):
+            if info['faction'] != sp.get('faction'):
+                return False, None
+            if info.get('rank', -1) >= 0 and sp.get('rank', 0) < info['rank']:
+                return False, None
+        if info.get('gender', -1) in (0, 1) and bool(info['gender']) != bool(sp.get('female')):
+            return False, None
+        if info.get('cell'):
+            unsure = True  # where they stand: not checked
+    pcf = info.get('pcfaction')
+    if pcf:
+        dyn.append(f'F|{pcf}')
+    if info.get('pcrank', -1) >= 0:
+        f = pcf or (sp or {}).get('faction')
+        if f:
+            dyn.append(f'R|{f}|{info["pcrank"]}')
+        else:
+            unsure = True
+    for c in info['conds']:
+        k, op, name = c['kind'], c['op'], (c.get('name') or '').lower()
+        v = c.get('value', 0)
+        f = TALK_OPS.get(op)
+        if f is None:
+            unsure = True
+            continue
+        num = int(v) if float(v).is_integer() else v
+        if k == '4':
+            dyn.append(f'J|{name}|{op}|{num}')
+        elif k == '5':
+            dyn.append(f'I|{name}|{op}|{num}')
+        elif k == '6':
+            dyn.append(f'D|{name}|{op}|{num}')
+        elif k == '2':
+            dyn.append(f'G|{name}|{op}|{num}')
+        elif k in '789A':
+            if sp is None:
+                unsure = True
+                continue
+            have = {'7': sp['id'], '8': sp.get('faction', ''), '9': sp.get('class', ''), 'A': sp.get('race', '')}[k]
+            if have == name:
+                return False, None
+        elif k == '3':
+            if sp is None:
+                unsure = True
+            elif name not in loc:
+                return False, None  # no such local: the line never matches
+            else:
+                unsure = True  # its value: not checked
+        elif k == 'C':
+            if sp is None:
+                unsure = True
+            elif name in loc:
+                return False, None
+        elif k == '1':
+            fn = c['func']
+            if fn == '50':
+                continue  # an answer: the talk's structure, not a condition
+            if fn in QUIET_FUNCS:
+                if not f(0, v):
+                    return False, None
+            elif fn == '39' and (sp or {}).get('faction'):
+                dyn.append(f'X|{sp["faction"]}|{op}|{num}')
+            elif fn == '46' and sp is not None:
+                if sp.get('faction'):
+                    dyn.append(f'S|{sp["faction"]}|{op}|{num}')
+                elif not f(0, v):
+                    return False, None
+            else:
+                unsure = True
+        else:
+            unsure = True
+    return dyn, unsure
+
+
+def talk_data(world, quest_ids):
+    """{quest: {'l': lines (conditions), 'g': lines that could be said instead, in the order searched, each list for a
+    topic, speaker and answer, 'n': talks (line, its list in 'g' and how many of it come before the line, the talks
+    that ask the question it answers, the stages whose conversation leaves it on screen, unsure, an answer), 'r': ways
+    on (talk, stage it sets, speaker or '', topic or '')}}"""
+    searches = _talk_searches(world)
+    offers = {}
+    adv = {}
+    for key, (_, lines) in searches.items():
+        for info in lines:
+            for c in info['_offers']:
+                offers.setdefault((key, c), []).append(info)
+            for q, n in info['_sets']:
+                if q in quest_ids:
+                    adv.setdefault(q, []).append((info, n))
+    parts_cache = {}
+
+    def parts(info, sp):
+        key = (info['id'], info['_t'], (sp or {}).get('id'))
+        r = parts_cache.get(key)
+        if r is None:
+            r = parts_cache[key] = _line_parts(world, info, sp)
+        return r
+
+    prefix_cache = {}
+
+    def could_block(topic, sp, choice):
+        """the lines of a topic that could be said for certain instead, for this speaker and answer: (position, line,
+        conditions); a line with a global in it never is (a script may change it at any time)"""
+        key = (topic, (sp or {}).get('id'), choice)
+        r = prefix_cache.get(key)
+        if r is None:
+            r = []
+            for e in searches[topic][1]:
+                if e.get('actor') and (sp is None or e['actor'] != sp['id']):
+                    continue
+                if e['_choice'] is not None and e['_choice'] != choice:
+                    continue
+                dyn, unsure = parts(e, sp)
+                if dyn is False or unsure or any(c.startswith('G|') for c in dyn):
+                    continue
+                r.append((e['_n'], e, dyn))
+            prefix_cache[key] = r
+        return key, r
+
+    out = {}
+    for q, ways in adv.items():
+        lines, line_index, talks, talk_index = [], {}, [], {}
+        groups, group_cut = {}, {}
+
+        def line_ref(info, dyn):
+            key = (info['id'], info['_t'], tuple(dyn))
+            if key not in line_index:
+                line_index[key] = len(lines)
+                lines.append(dyn)
+            return line_index[key]
+
+        def talk(info, sp, depth=0):
+            key = (info['id'], info['_t'], (sp or {}).get('id'))
+            if key in talk_index:
+                return talk_index[key]
+            dyn, unsure = parts(info, sp)
+            if dyn is False:
+                talk_index[key] = None
+                return None
+            idx = len(talks)
+            talk_index[key] = idx
+            gkey, cands = could_block(info['_t'], sp, info['_choice'])
+            cut = sum(1 for n, _, _ in cands if n < info['_n'])
+            group_cut[gkey] = max(group_cut.get(gkey, 0), cut)
+            entry = [line_ref(info, dyn), gkey, cut, [], [], 1 if unsure else 0, 0 if info['_choice'] is None else 1]
+            talks.append(entry)
+            c = info['_choice']
+            if c is not None:
+                for p in offers.get((info['_t'], c), ()):
+                    if p is info or (p.get('actor') and sp is not None and p['actor'] != sp['id']):
+                        continue
+                    for pq, pn in p['_sets']:
+                        if pq == q and pn not in entry[4]:
+                            entry[4].append(pn)  # the conversation that sets this stage asks the question
+                    if depth < 4:
+                        pi = talk(p, sp, depth + 1)
+                        if pi is not None and pi != idx:
+                            entry[3].append(pi)
+            return idx
+
+        routes = []
+        for info, n in ways:
+            sp = _speaker(world, info.get('actor'))
+            t = talk(info, sp)
+            if t is not None:
+                routes.append([t, n, info.get('actor') or '', searches[info['_t']][0]])
+        if not routes:
+            continue
+        glist = []
+        for gkey, cut in group_cut.items():
+            groups[gkey] = len(glist)
+            glist.append([line_ref(e, dyn) for _, e, dyn in prefix_cache[gkey][:cut]])
+        for entry in talks:
+            entry[1] = groups[entry[1]]
+        out[q] = {'l': lines, 'g': glist, 'n': talks, 'r': routes}
+    return out
+
+
+TALK_BUCKETS = 64
+
+
+def journal_bucket(s):
+    """the journal's bucket for an id (questdata.lua): a file of the talk data per bucket"""
+    h = 0
+    for b in s.encode('utf-8'):
+        h = (h * 31 + b) % 65536
+    return h % TALK_BUCKETS
+
+
+def _lua(v):
+    if isinstance(v, bool):
+        return 'true' if v else 'false'
+    if isinstance(v, (int, float)):
+        return repr(int(v)) if float(v).is_integer() else repr(float(v))
+    if isinstance(v, str):
+        out = []
+        for b in v.encode('utf-8'):
+            if b in (34, 92):  # " and \
+                out.append('\\' + chr(b))
+            elif 32 <= b < 127:
+                out.append(chr(b))
+            else:
+                out.append('\\%03d' % b)  # (three digits: a digit after it can't run on)
+        return '"' + ''.join(out) + '"'
+    if isinstance(v, dict):
+        return '{' + ','.join(f'{k}={_lua(x)}' if k.isidentifier() else f'[{_lua(k)}]={_lua(x)}'
+                              for k, x in v.items()) + '}'
+    return '{' + ','.join(_lua(x) for x in v) + '}'
+
+
+def _talk_cond(text):
+    p = text.split('|')
+    if p[0] == 'F':
+        return [p[0], p[1]]
+    if p[0] == 'R':
+        return [p[0], p[1], 51, int(p[2])]
+    v = float(p[3])
+    return [p[0], p[1], 48 + int(p[2]), int(v) if v.is_integer() else v]
+
+
+def write_talks(out_dir, talks):
+    """The talk data as the journal reads it, a Lua file per bucket (wj_talks/b00.lua and on, in the output folder):
+    read in game when a quest first needs it, without converting it into the save. 1-based, conditions as
+    {kind, id, op, value} with the quest data's ops (48 ==, 49 ~=, 50 >, 51 >=, 52 <, 53 <=)."""
+    folder = os.path.join(out_dir, 'wj_talks')
+    os.makedirs(folder, exist_ok=True)
+    buckets = [[] for _ in range(TALK_BUCKETS)]
+    for q, d in talks.items():
+        e = {
+            'l': [[_talk_cond(c) for c in line] for line in d['l']],
+            'g': [[i + 1 for i in g] for g in d['g']],
+            'n': [{'l': t[0] + 1, 'g': t[1] + 1, 'k': t[2], 'p': [i + 1 for i in t[3]], 's': t[4],
+                   **({'u': True} if t[5] else {}), **({'c': True} if t[6] else {})} for t in d['n']],
+            'r': [{'n': r[0] + 1, 'to': r[1], **({'who': r[2]} if r[2] else {}), 't': r[3].lower(),
+                   **({'tn': r[3]} if r[3] else {})} for r in d['r']],
+        }
+        buckets[journal_bucket(q)].append(f'[{_lua(q)}]={_lua(e)}')
+    for i, entries in enumerate(buckets):
+        with open(os.path.join(folder, f'b{i:02d}.lua'), 'w', encoding='ascii') as f:
+            f.write('-- Wayfarer Data Builder ' + VERSION + ': talk checks for Wayfarer\'s Journal\nreturn {\n')
+            f.write(',\n'.join(entries))
+            f.write('\n}\n')
+
+
 def write_output(world, quests, out_dir, files):
     os.makedirs(out_dir, exist_ok=True)
     qout = {}
@@ -1766,6 +2111,7 @@ def write_output(world, quests, out_dir, files):
         tout.append({'id': oid, 'label': world.objects.get(oid, {}).get('name', ''), 'at': at, 'to': to})
 
     dump('quests.yaml', qout)
+    write_talks(out_dir, talk_data(world, set(qout)))
     dump('travel.yaml', tout)
     dump('questObjects.yaml', oout)
     dump('info.yaml', {'version': 8, 'time': int(time.time()), 'format': 'yaml', 'generator':

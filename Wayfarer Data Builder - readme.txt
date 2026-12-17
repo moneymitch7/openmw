@@ -1,5 +1,5 @@
-Wayfarer Data Builder 0.5.30
-============================
+Wayfarer Data Builder 0.6.0
+===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
 about what, what to kill, what to get and where to go, and where those people and things are in the world. It reads
@@ -34,6 +34,15 @@ thanks you at six, so the step is now to kill them, with a marker on each, befor
 village's werewolves, the Frostmoth smugglers, Barenziah's assassins, the Telvanni councillors for Telvanni Hortator,
 and some fifty quests of Tamriel Rebuilt (Falengar's gang, the Vys-Assanud cultists, Kiseen's smugglers...), Skyrim:
 Home of the Nords, Project Cyrodiil, Death and Taxes and others. Needs Wayfarer's Journal 0.7.38 to show them.
+
+From 0.6.0, conversation checks: a wj_talks folder (64 small Lua files) beside the quest data, which Wayfarer's
+Journal 0.8.0 reads as it needs them. For every line that moves a quest on, it keeps who says it, its conditions, the
+lines before it in the order the game searches its topic that could be said instead (the game says the first whose
+conditions hold), and the questions it answers. In game the journal checks them against your quest stages, items,
+the dead and your factions, so it doesn't send you to someone who would say something else: Hlaren Ramoran after he
+has agreed, Marlene before you have proof, Ignatius Jureilius, who only sends you to Yngskar Pale-Trick. Dialogue
+order follows OpenMW's (a line goes after the one its previous-link names). The builder takes longer, about a minute
+for a large load order.
 
 From 0.5.31, an answer only a faction's members get, from the same person on the same topic, isn't the next step
 after the answer everyone else got: Hlaren Ramoran, Miner Arobar, Garisa Llethri and Brara Morvayn agreeing to name
