@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.6.0
+Wayfarer Data Builder 0.6.1
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -43,6 +43,14 @@ the dead and your factions, so it doesn't send you to someone who would say some
 has agreed, Marlene before you have proof, Ignatius Jureilius, who only sends you to Yngskar Pale-Trick. Dialogue
 order follows OpenMW's (a line goes after the one its previous-link names). The builder takes longer, about a minute
 for a large load order.
+
+From 0.6.1, places only a key gets you into: a room or building whose every way in is a door locked at 100 that needs
+a key, where no script or answer unlocks it. A quest's person or thing there is marked with the keys, and the keys go
+in the quest data too: where one lies, or the chest or creature that has it. Only keys you can find, or that someone
+gives you in conversation, count; one only someone carries (Ovis Velas's key to Velas Manor) or a script hands you is
+left out, and those quests show as before. The answers' player-level conditions are kept for the conversation checks
+as well. Wayfarer's Journal 0.8.6 uses both: Vivec is no longer the step in Hortator and Nerevarine before Tholer
+Saryoni gives you the key to his palace.
 
 From 0.5.31, an answer only a faction's members get, from the same person on the same topic, isn't the next step
 after the answer everyone else got: Hlaren Ramoran, Miner Arobar, Garisa Llethri and Brara Morvayn agreeing to name

@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.6.0'
+VERSION = '0.6.1'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -192,6 +192,7 @@ class World:
         self.refs = {}            # (file index, ref index) -> (object id, cell, pos) or None (deleted)
         self.travel = {}          # npc or creature id (lower) -> [{'pos': (x, y, z), 'cell': interior name or None}]
         self.script_locals = {}   # script id (lower) -> its local variables (lower)
+        self.doors = {}           # (file index, ref index) -> door ref: {src, dest, lock, key, obj} or None
 
     # first pass: everything but the cells
     def read_records(self, index, path):
@@ -323,6 +324,8 @@ class World:
                     who['rank'] = sdata[46] if len(sdata) >= 52 else (sdata[4] if len(sdata) >= 12 else 0)
                 elif rtype == b'NPC_' and sname == b'FLAG' and len(sdata) >= 4:
                     who['female'] = bool(struct.unpack_from('<I', sdata)[0] & 1)
+                elif rtype == b'MISC' and sname == b'MCDT' and len(sdata) >= 12:
+                    who['key'] = bool(struct.unpack_from('<i', sdata, 8)[0] & 1)  # a key (opens a door or chest)
                 elif sname == b'DODT' and len(sdata) >= 12 and rtype in (b'NPC_', b'CREA'):
                     dests.append({'pos': struct.unpack_from('<fff', sdata), 'cell': None})
                 elif sname == b'DNAM' and dests and rtype in (b'NPC_', b'CREA'):
@@ -356,11 +359,19 @@ class World:
         for rtype, flags, data in records(path, {b'CELL'}):
             cell_name, interior, grid = '', False, None
             ref_key, ref_obj, ref_pos, ref_deleted = None, None, None, False
+            door = None  # the ref's teleport, lock and key, when it is a door to another cell
             in_refs = False
 
             def flush():
                 if ref_key is None:
                     return
+                if ref_deleted or door is None:
+                    if ref_key in self.doors:
+                        self.doors[ref_key] = None
+                else:
+                    door['src'] = cell_name.lower() if interior else None
+                    door['obj'] = ref_obj
+                    self.doors[ref_key] = door
                 if ref_deleted:
                     if ref_key in self.refs:
                         self.refs[ref_key] = None
@@ -392,6 +403,15 @@ class World:
                         else:
                             f = mast_index[high - 1] if high - 1 < len(mast_index) else -1
                         ref_key, ref_obj, ref_pos, ref_deleted = (f, low), None, None, False
+                        door = None
+                    elif sname == b'DODT':
+                        door = {'dest': None, 'lock': 0, 'key': None}
+                    elif sname == b'DNAM' and door is not None:
+                        door['dest'] = zstr(sdata).lower()
+                    elif sname == b'FLTV' and door is not None and len(sdata) >= 4:
+                        door['lock'] = struct.unpack_from('<i', sdata)[0]
+                    elif sname == b'KNAM' and door is not None:
+                        door['key'] = zstr(sdata).lower()
                     elif sname == b'NAME':
                         ref_obj = zstr(sdata).lower()
                     elif sname == b'DATA' and len(sdata) >= 12:
@@ -1706,10 +1726,78 @@ def move_targets(world):
     return found
 
 
+# ---- Places only a key gets you into (from 0.6.1) ----
+# An interior every way into which is a door locked at 100 with a key (the Palace of Vivec: its one door, in the High
+# Fane, wants Vivec's key, which Tholer Saryoni gives at the Archcanon's meeting) can't be walked into without that
+# key, so a step there isn't one you can take yet. Ways in are the doors, travel services and scripts that move you
+# (PositionCell); a door a script can unlock, or whose own script unlocks it, isn't counted as locked.
+KEY_LOCK = 100
+UNLOCK_RE = re.compile(ID + r'\s*->\s*\bunlock\b', re.I)
+PLAYER_MOVE_RE = re.compile(r'\bplayer\s*->\s*positioncell\b((?:\s*,?\s*(?:"[^"]*"|-?[\d\.]+))*)', re.I)
+
+
+def key_gates(world):
+    """interior cell (lower) -> the keys (lower) that get you in, for the cells you can only get into with one."""
+    texts = list(world.scripts.values())
+    for d in world.dials.values():
+        for info in d['infos'].values():
+            if info.get('result'):
+                texts.append(info['result'])
+    unlocked, seeds = set(), {None}  # None: outside, all of it
+    for text in texts:
+        low = text.lower()
+        if 'unlock' in low:
+            for line in low.splitlines():
+                line = strip_comment(line)
+                for m in UNLOCK_RE.finditer(line):
+                    unlocked.add(pick(m.group(1), m.group(2)).lower())
+        if 'positioncell' in low:
+            for line in text.splitlines():
+                for m in PLAYER_MOVE_RE.finditer(strip_comment(line)):
+                    cells = [a[0] for a in ARG_RE.findall(m.group(1) or '') if a[0]]
+                    if cells:
+                        seeds.add(cells[0].lower())
+    # a door whose own script unlocks it (one that opens when a lever is pulled, a quest stage reached...)
+    for oid, obj in world.objects.items():
+        sc = obj.get('script')
+        if sc and 'unlock' in (world.scripts.get(sc) or '').lower():
+            unlocked.add(oid)
+    for dests in world.travel.values():
+        for d in dests:
+            if d.get('cell'):
+                seeds.add(d['cell'].lower())
+    edges = {}  # cell (None = outside) -> [(to, key or None)]
+    for door in world.doors.values():
+        if door is None:
+            continue
+        key = door.get('key')
+        locked = key and door.get('lock', 0) >= KEY_LOCK and door.get('obj') not in unlocked and key not in unlocked
+        edges.setdefault(door['src'], []).append((door['dest'], key if locked else None))
+
+    def spread(starts, seen):
+        stack = list(starts)
+        while stack:
+            c = stack.pop()
+            for to, key in edges.get(c, ()):
+                if key is None and to not in seen:
+                    seen.add(to)
+                    stack.append(to)
+        return seen
+
+    reached = spread(seeds, set(seeds))
+    gates = {}
+    frontier = [(c, to, key) for c in reached for to, key in edges.get(c, ()) if key and to not in reached]
+    for _, to, key in frontier:
+        for c in spread([to], {to}):
+            if c is not None and c not in reached:
+                gates.setdefault(c, set()).add(key)
+    return {c: sorted(keys) for c, keys in gates.items()}
+
+
 # ---- Talk checks (from 0.6.0): which conversations can move each quest on, as the game would search them ----
 # The game says the first line of a topic whose conditions all hold, so a line that moves a quest on is only said
 # when no line before it holds. The journal checks this with what it can see in game (quest stages, what you carry,
-# who is dead, your factions, globals), so it doesn't send you to someone who would say something else: Hlaren
+# who is dead, your factions and level, globals), so it doesn't send you to someone who would say something else: Hlaren
 # Ramoran, once he has agreed, says "You have my vote" before his answer for Redorans can come.
 
 TALK_OPS = {'0': lambda a, b: a == b, '1': lambda a, b: a != b, '2': lambda a, b: a > b, '3': lambda a, b: a >= b,
@@ -1826,6 +1914,8 @@ def _line_parts(world, info, sp):
             if fn in QUIET_FUNCS:
                 if not f(0, v):
                     return False, None
+            elif fn == '06':
+                dyn.append(f'L|pc|{op}|{num}')  # your level (Tholer Saryoni sees the Incarnate only from level 20)
             elif fn == '39' and (sp or {}).get('faction'):
                 dyn.append(f'X|{sp["faction"]}|{op}|{num}')
             elif fn == '46' and sp is not None:
@@ -2033,9 +2123,6 @@ def write_output(world, quests, out_dir, files):
         qout[qid] = e
 
     ids = needed_ids(world, quests)
-    items = {i for i in ids if i in world.objects and world.objects[i]['type'] in
-             {t.decode() for t in ITEM_TYPES}}
-    links = holders_of(world, items)
     placed = {}
     for ref in world.refs.values():
         if ref is None:
@@ -2049,6 +2136,42 @@ def write_output(world, quests, out_dir, files):
             elif cell is not None:
                 p['grid'] = [cell[0], cell[1]]
             lst.append(p)
+    gates = key_gates(world)
+    # A cell counts as only a key's way in when that key can be had: it lies somewhere, a chest or a creature has it,
+    # or someone gives it to you in conversation (Tholer Saryoni gives Vivec's key at the Archcanon's meeting), so the
+    # journal can send you to whoever gives it. One only someone carries is for a thief to lift (Ovis Velas's key to
+    # Velas Manor), and one a script hands you is part of a puzzle there (the Old Ebonheart guild's greenhouse): the
+    # door is no way to tell the steps by.
+    given = set()
+    for text in (info.get('result') or '' for d in world.dials.values() for info in d['infos'].values()):
+        if 'additem' in text.lower():
+            for line in text.splitlines():
+                given.update(pick(a, b).lower() for a, b in GIVE_RE.findall(strip_comment(line)))
+    all_keys = {k for keys in gates.values() for k in keys}
+    key_holders = holders_of(world, all_keys)
+    spawned_keys = spawn_sources(world, all_keys)
+    to_have = {k for k in all_keys if k in given or k in placed or k in spawned_keys
+               or any(world.objects.get(h, {}).get('type') != 'NPC_' for h in key_holders.get(k, ()))}
+    for lst in placed.values():
+        for p in lst:
+            keys = [k for k in gates.get((p.get('name') or '').lower(), ()) if k in to_have]
+            if keys:
+                p['keys'] = keys  # only a key gets you there (one of these)
+    items = {i for i in ids if i in world.objects and world.objects[i]['type'] in
+             {t.decode() for t in ITEM_TYPES}}
+    links = holders_of(world, items)
+    # the keys to the places the quests' people and things are in (and the chests and creatures that have their
+    # things), so the journal can send you to find them: where one lies, or the chest or creature that has it; not
+    # someone who carries it (that's for them to give, as Tholer Saryoni gives Vivec's key, or for a thief)
+    gate_keys = set()
+    for oid in ids | {h for hs in links.values() for h in hs}:
+        for p in placed.get(oid, ()):
+            gate_keys.update(k for k in p.get('keys', ()) if k in world.objects and k not in ids)
+    ids |= gate_keys
+    for k, hs in holders_of(world, gate_keys).items():
+        hs = [h for h in hs if world.objects.get(h, {}).get('type') != 'NPC_']
+        if hs:
+            links[k] = hs
     oout = {}
     wanted = ids | {h for hs in links.values() for h in hs}
     spawned = spawn_sources(world, wanted)
@@ -2187,6 +2310,11 @@ def main(argv=None):
     for hs in holders_of(world, items).values():
         wanted.update(hs)
     wanted.update(world.travel)  # where the travel services stand
+    # every key, and who carries one: a step only a key gets you to becomes finding that key (from 0.6.1)
+    keys = {i for i, o in world.objects.items() if o.get('key')}
+    wanted.update(keys)
+    for hs in holders_of(world, keys).values():
+        wanted.update(hs)
     for placers in spawn_sources(world, set(wanted)).values():  # what makes those placed nowhere appear
         wanted.update(p for p, _ in placers if p != '#')
     t1 = time.time()
