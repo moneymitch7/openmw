@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.6.1'
+VERSION = '0.6.2'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1131,7 +1131,15 @@ def build(world):
                         if cnt:
                             reqs.append(cnt)
                         else:
-                            reqs.extend(resolve_variable(world, owners, setters, r, info.get('actor')) or [])
+                            done = resolve_variable(world, owners, setters, r, info.get('actor'))
+                            if done:
+                                reqs.extend(done)
+                            elif not r.get('owner'):
+                                # a global no one object's script sets: the journal reads it as it is (from 0.6.1;
+                                # Rise of House Telvanni's RoHT_PCKilledDukeDren, before which Velanda Omani's
+                                # answer for Duke Dren's killer isn't the way on)
+                                reqs.append({'type': 'GV', 'operator': r['operator'], 'value': r['value'],
+                                             'variable': r['variable']})
                     else:
                         reqs.append(r)
                 add_source(quest, stage, reqs)

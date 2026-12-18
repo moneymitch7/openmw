@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.6.1
+Wayfarer Data Builder 0.6.2
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -49,7 +49,12 @@ a key, where no script or answer unlocks it. A quest's person or thing there is 
 in the quest data too: where one lies, or the chest or creature that has it. Only keys you can find, or that someone
 gives you in conversation, count; one only someone carries (Ovis Velas's key to Velas Manor) or a script hands you is
 left out, and those quests show as before. A script that moves you somewhere counts as a way in only from where its
-object is (Fate of Morrowind's door into Vivec's palace stands in The Beginning of the End, not in Vivec). The answers' player-level conditions are kept for the conversation checks
+object is (Fate of Morrowind's door into Vivec's palace stands in The Beginning of the End, not in Vivec).
+
+From 0.6.2, a global an answer needs that no one object's script sets is kept in the quest data (it used to be left
+out, which made that answer look open to anyone): Rise of House Telvanni's RoHT_PCKilledDukeDren, before which
+Velanda Omani's answer for Duke Dren's killer isn't the way on. Wayfarer's Journal 0.8.7 reads such globals as the
+game has them. The answers' player-level conditions are kept for the conversation checks
 as well. Wayfarer's Journal 0.8.6 uses both: Vivec is no longer the step in Hortator and Nerevarine before Tholer
 Saryoni gives you the key to his palace.
 
