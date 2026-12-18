@@ -48,7 +48,8 @@ From 0.6.1, places only a key gets you into: a room or building whose every way 
 a key, where no script or answer unlocks it. A quest's person or thing there is marked with the keys, and the keys go
 in the quest data too: where one lies, or the chest or creature that has it. Only keys you can find, or that someone
 gives you in conversation, count; one only someone carries (Ovis Velas's key to Velas Manor) or a script hands you is
-left out, and those quests show as before. The answers' player-level conditions are kept for the conversation checks
+left out, and those quests show as before. A script that moves you somewhere counts as a way in only from where its
+object is (Fate of Morrowind's door into Vivec's palace stands in The Beginning of the End, not in Vivec). The answers' player-level conditions are kept for the conversation checks
 as well. Wayfarer's Journal 0.8.6 uses both: Vivec is no longer the step in Hortator and Nerevarine before Tholer
 Saryoni gives you the key to his palace.
 

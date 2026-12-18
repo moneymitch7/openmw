@@ -1736,6 +1736,25 @@ UNLOCK_RE = re.compile(ID + r'\s*->\s*\bunlock\b', re.I)
 PLAYER_MOVE_RE = re.compile(r'\bplayer\s*->\s*positioncell\b((?:\s*,?\s*(?:"[^"]*"|-?[\d\.]+))*)', re.I)
 
 
+def player_moves(world):
+    """script id (lower; for a dialogue answer, its topic and info) -> the cells (lower) it moves the player to, by
+    a PositionCell to a set place (not one to wherever a variable says: a way back to where you were)."""
+    out = {}
+    texts = list(world.scripts.items())
+    for d in world.dials.values():
+        for iid, info in d['infos'].items():
+            if info.get('result'):
+                texts.append((('#', d['name'], iid), info['result']))
+    for sid, text in texts:
+        if 'positioncell' in text.lower():
+            for line in text.splitlines():
+                for m in PLAYER_MOVE_RE.finditer(strip_comment(line)):
+                    cells = [a[0] for a in ARG_RE.findall(m.group(1) or '') if a[0]]
+                    if cells:
+                        out.setdefault(sid, set()).add(cells[0].lower())
+    return out
+
+
 def key_gates(world):
     """interior cell (lower) -> the keys (lower) that get you in, for the cells you can only get into with one."""
     texts = list(world.scripts.values())
@@ -1744,6 +1763,18 @@ def key_gates(world):
             if info.get('result'):
                 texts.append(info['result'])
     unlocked, seeds = set(), {None}  # None: outside, all of it
+    # where a script sends you: from a dialogue answer or a script of no object's, anywhere; from an object's script
+    # (a door that moves you on), only from where that object is (Fate of Morrowind's door into Vivec's palace is in
+    # The Beginning of the End)
+    moves = player_moves(world)
+    on_object = {o.get('script') for o in world.objects.values() if o.get('script')}
+    by_script = {}
+    for oid, obj in world.objects.items():
+        if obj.get('script') in moves:
+            by_script.setdefault(obj['script'], []).append(oid)
+    for sid, cells in moves.items():
+        if sid not in on_object:
+            seeds.update(cells)
     for text in texts:
         low = text.lower()
         if 'unlock' in low:
@@ -1751,12 +1782,6 @@ def key_gates(world):
                 line = strip_comment(line)
                 for m in UNLOCK_RE.finditer(line):
                     unlocked.add(pick(m.group(1), m.group(2)).lower())
-        if 'positioncell' in low:
-            for line in text.splitlines():
-                for m in PLAYER_MOVE_RE.finditer(strip_comment(line)):
-                    cells = [a[0] for a in ARG_RE.findall(m.group(1) or '') if a[0]]
-                    if cells:
-                        seeds.add(cells[0].lower())
     # a door whose own script unlocks it (one that opens when a lever is pulled, a quest stage reached...)
     for oid, obj in world.objects.items():
         sc = obj.get('script')
@@ -1767,6 +1792,10 @@ def key_gates(world):
             if d.get('cell'):
                 seeds.add(d['cell'].lower())
     edges = {}  # cell (None = outside) -> [(to, key or None)]
+    for ref in world.refs.values():
+        if ref is not None and ref[0] in world.objects:
+            for to in moves.get(world.objects[ref[0]].get('script'), ()):
+                edges.setdefault(ref[1].lower() if isinstance(ref[1], str) else None, []).append((to, None))
     for door in world.doors.values():
         if door is None:
             continue
@@ -2313,6 +2342,8 @@ def main(argv=None):
     # every key, and who carries one: a step only a key gets you to becomes finding that key (from 0.6.1)
     keys = {i for i, o in world.objects.items() if o.get('key')}
     wanted.update(keys)
+    moving = set(player_moves(world))  # and the things whose scripts move you elsewhere, to know where they are
+    wanted.update(i for i, o in world.objects.items() if o.get('script') in moving)
     for hs in holders_of(world, keys).values():
         wanted.update(hs)
     for placers in spawn_sources(world, set(wanted)).values():  # what makes those placed nowhere appear
