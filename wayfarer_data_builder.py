@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.6.2'
+VERSION = '0.6.3'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -779,6 +779,55 @@ def choice_paths(dial):
     return paths
 
 
+ADDTOPIC_RE = re.compile(r'(?:^|[\s;>])addtopic\s*,?\s*(?:"([^"]+)"|(\S+))', re.I)
+
+
+def topic_gates(world):
+    """Topics only a script gives you, alongside moving a quest on: {topic (lower): (quest, stage)}. Asking about
+    "attacked while sleeping" needs the topic, which the Sleepers' script gives you when they attack you in bed, as it
+    sets Sleepers Awake to 3; until then Caius Cosades can't be asked (and once the Sixth House base is cleared the
+    attacks stop). Not a topic a response gives you or names (you learn those in conversation), nor one given with no
+    quest moved on beside it, or with different quests."""
+    gates = getattr(world, '_topic_gates', None)
+    if gates is not None:
+        return gates
+    talked = set()  # topics conversations give: named in what's said, or added by a response
+    words = []
+    for d in world.dials.values():
+        for i in d['infos'].values():
+            words.append((i.get('text') or '').lower())
+            for m in ADDTOPIC_RE.finditer(i.get('result') or ''):
+                talked.add(pick(m.group(1), m.group(2)).lower())
+    said = '\n'.join(words)
+    found = {}
+    for text in world.scripts.values():
+        lines = _code_lines(text).splitlines()
+        if sum(1 for line in lines if ADDTOPIC_RE.search(line)) > 40:
+            continue  # (a test script that gives you every topic there is: Tamriel Rebuilt's T_ScTest_TopicStr)
+        for k, line in enumerate(lines):
+            for m in ADDTOPIC_RE.finditer(line):
+                topic = pick(m.group(1), m.group(2)).lower()
+                # the journal lines of the same block (up to the if, else or endif around it)
+                beside = []
+                for step in (-1, 1):
+                    j = k + step
+                    while 0 <= j < len(lines) and not BLOCK_RE.match(lines[j]):
+                        beside.extend(result_stages(lines[j]))
+                        j += step
+                found.setdefault(topic, []).append(beside)
+    gates = {}
+    for topic, ways in found.items():
+        if topic in talked or topic in said:
+            continue
+        quests = {q for beside in ways for q, _ in beside}
+        if len(quests) != 1 or not all(beside for beside in ways):
+            continue
+        q = quests.pop()
+        gates[topic] = (q, min(n for beside in ways for _, n in beside))
+    world._topic_gates = gates
+    return gates
+
+
 def info_requirements(world, dial, info):
     """A dialogue response's requirements: who says it, about what, and its conditions."""
     reqs = []
@@ -820,6 +869,10 @@ def info_requirements(world, dial, info):
             ask = {'type': 'ASK', 'operator': 48, 'variable': topic}
             ask.update(who)
             reqs.append(ask)
+    gate = topic_gates(world).get(dial['name'].lower()) if dial.get('type') == 0 else None
+    if gate and not any(r.get('type') == 'JX' and r['variable'] == gate[0] for r in reqs):
+        # a topic only a script gives you as it moves a quest on: asked once that quest has got there
+        reqs.append({'type': 'JX', 'operator': 51, 'value': float(gate[1]), 'variable': gate[0], 'object': 'player'})
     for c in info['conds']:
         if c['kind'] == '1' and c['func'] == '50' and act is not None:
             act['choice'] = int(c.get('value', 0))  # an answer to a question the speaker asked ("Choice")
@@ -833,7 +886,12 @@ def info_requirements(world, dial, info):
                                          if c['kind'] == '4'})
                 if _closes_topic(dial, info):
                     act['closes'] = True  # (not written out)
-                reqs.extend(_askers_items(dial, info, p, reqs))
+                got = _askers_items(dial, info, p, reqs)
+                # (the stages of its own quest its questions are asked at: kept aside, see link_stages)
+                floor = [r for r in got if r.get('inherited')]
+                if floor:
+                    act['floor'] = floor
+                reqs.extend(r for r in got if not r.get('inherited'))
     return reqs
 
 
@@ -865,6 +923,70 @@ def _earlier_stage(got, floor):
     return False
 
 
+PLAYER_ITEM_RE = re.compile(r'\bplayer\s*->\s*getitemcount\s*,?\s*' + ID + CMP, re.I)
+BLOCK_RE = re.compile(r'^\s*(if|elseif|else|endif)\b(.*)$', re.I)
+CMP_CODES = {'==': '0', '=': '0', '!=': '1', '>': '2', '>=': '3', '<': '4', '<=': '5'}
+
+
+def choice_gates(result, n):
+    """The items a response's own script wants the player carrying before it offers answer n: Brogna gra-Uzuk offers
+    "[Give her the jerky.]" only inside `if ( player->GetItemCount "ingred_scrib_jerky_01" >= 1 )`. {('5', item, op,
+    count)}; nothing for a condition on anything else, and nothing in an else (what it's without, not with)."""
+    out = set()
+    stack = []  # per open block: its item conditions (none for an else)
+    for line in _code_lines(result).splitlines():
+        m = BLOCK_RE.match(line)
+        if m:
+            word = m.group(1).lower()
+            if word in ('if', 'elseif'):
+                if word == 'elseif' and stack:
+                    stack.pop()
+                got = set()
+                for im in PLAYER_ITEM_RE.finditer(m.group(2)):
+                    got.add(('5', pick(im.group(1), im.group(2)).lower(), CMP_CODES.get(im.group(3), '0'),
+                             float(im.group(4))))
+                stack.append(got)
+            elif word == 'else':
+                if stack:
+                    stack.pop()
+                stack.append(set())
+            elif stack:
+                stack.pop()
+            continue
+        for cm in CHOICE_LINE_RE.finditer(line):
+            if n in {int(x) for x in CHOICE_NUM_RE.findall(cm.group(1))}:
+                for got in stack:
+                    out |= got
+    return out
+
+
+def _answered_before(dial, info, n, got):
+    """Whether, asked in the state got (the journal stages the question was asked at), a response before info in the
+    topic gives answer n instead: one of the same speaker, needing only answer n and journal stages that got settles."""
+    stages = {c[1]: c[3] for c in got if c[0] == '4' and c[2] == '0'}
+    actor = info.get('actor')
+    for iid in dial.get('order') or []:
+        other = dial['infos'].get(iid)
+        if other is None:
+            continue
+        if other is info:
+            return False
+        if other.get('actor') != actor or _choice_of(other) != n:
+            continue
+        ok = True
+        for c in other['conds']:
+            if c['kind'] == '1' and c['func'] == '50':
+                continue
+            q = c['name'].lower()
+            if c['kind'] != '4' or q not in stages or not _compare(stages[q], ord(c.get('op') or '0'),
+                                                                   float(c.get('value', 0))):
+                ok = False
+                break
+        if ok:
+            return True
+    return False
+
+
 def _askers_items(dial, info, path, reqs):
     """What an answer's question asked of the player: the items to carry, the people to have killed and the journal
     stages to have reached.
@@ -892,12 +1014,19 @@ def _askers_items(dial, info, path, reqs):
         if not askers or depth > 16:
             return memo[iid]
         ways = []
+        n = _choice_of(dial['infos'][iid])
         for a in askers:
             got = conds(dial['infos'][a]) | asked(a, depth + 1)
+            if n is not None:
+                got |= choice_gates(dial['infos'][a].get('result'), n)
             # a question that moves a quest on itself (Journal X 20, then the choice): by the answer, X is at 20,
             # whatever it had to be for the question to be asked
             for q, stage in result_stages(dial['infos'][a].get('result') or ''):
                 got = {c for c in got if not (c[0] == '4' and c[1] == q)} | {('4', q, '0', float(stage))}
+            if n is not None and _answered_before(dial, dial['infos'][iid], n, got):
+                # (an answer earlier in the topic takes it at that stage: Brogna gra-Uzuk's "[Give her the guar milk]"
+                # is answer 1 too, and at The Very Hungry Orc 20 her line for 20 says it, not the jerky's)
+                continue
             ways.append(got)
         # A question from an earlier stage's conversation that happens to use the same answer number: Sul-Matuul's
         # "Kogoruhn" (Third trial at 5, "Continue" 2) and his riddle (at 10, once you bring the three tokens, also
@@ -916,8 +1045,19 @@ def _askers_items(dial, info, path, reqs):
     # Barelo's answer checks the quest has begun, his question that Mehra Milo has sent you): taking them for answers
     # without any made far-reaching changes, often for the worse
     mine = {r['variable'] for r in reqs if r.get('type') == 'JX'}
-    for kind, name, op, val in sorted(asked(info.get('id'), 0)):
-        if kind == '4' and name not in mine:
+    # And on the quests the answer itself moves on: the stage of it every way of asking is at (Staunch-Roots asks "Do
+    # you have any books for me?" at Slave Rising 10 on, and the answer three books later, which sets 25, names no
+    # stage, so 25 wasn't taken to follow 10, and freeing him, which does, was the step shown instead)
+    # (only "it has got that far": not "not yet at 25", which holds from the start and made the answer seem to follow
+    # every stage before it; nor "at 30", which is a question that moves the quest on itself, asked from earlier
+    # stages, and made Dratha's answer seem to follow only her refusal)
+    # (and "not yet at 112" beside "at 102 on": Rabinna asks "I will help you" or not between the two, so leaving her
+    # to find her own way doesn't follow having agreed)
+    moved = {q for q, _ in result_stages(info.get('result') or '')} - mine
+    every = asked(info.get('id'), 0)
+    floors = {name for kind, name, op, _ in every if kind == '4' and name in moved and op in ('2', '3')}
+    for kind, name, op, val in sorted(every):
+        if kind == '4' and name not in mine and not (name in floors and op in ('2', '3', '4', '5')):
             continue
         opn = ord(op) if '0' <= op <= '5' else 48
         t = {'5': 'IX', '6': 'DX'}.get(kind, 'JX')
@@ -932,7 +1072,7 @@ def _askers_items(dial, info, path, reqs):
         if (t, name, opn, val) not in have:
             # 'asked': the step's own item, not another route's (see direct); not written out
             out.append({'type': t, 'operator': opn, 'value': val, 'variable': name, 'object': 'player',
-                        'asked': True})
+                        'asked': True, **({'inherited': True} if t == 'JX' and name in floors else {})})
     return out
 
 
@@ -1180,6 +1320,7 @@ def build(world):
                 for r in block:
                     r.pop('path', None)
                     r.pop('asked', None)
+                    r.pop('floor', None)
                     r.pop('askedAt', None)
                     r.pop('closes', None)
     return quests
@@ -1343,12 +1484,18 @@ def link_stages(quests):
         for i, s in enumerate(idxs):
             st = q['stages'][s]
             nxt, answered, on = [], False, None
+            extra = []  # answers asked at this stage, by what their questions need (see _askers_items)
             sibling_answered = False
             stages = q['stages']
             for t in idxs:
                 if t <= s:
                     continue
+                # (the stages its questions are asked at, which an answer takes from them, only say an answer can
+                # follow here: what else follows is worked out as before, and these are added after)
                 oks = [holds(block, qid, s) for block in stages[t]['requirements']]
+                if not any(oks) and any(holds(block + [f for r in block for f in r.get('floor') or ()], qid, s)
+                                        for block in stages[t]['requirements']):
+                    extra.append(t)
                 if _members_only(stages[t], st):
                     # what the same answer gets a member of a faction, where this stage is what an outsider got (Hlaren
                     # Ramoran names a Redoran his Hortator outright; to an outsider he says to win Athyn Sarethi first)
@@ -1482,7 +1629,7 @@ def link_stages(quests):
                             any(r.get('type') == 'JX' and r.get('variable') == qid and r.get('operator') == 48
                                 and r.get('value') == s for r in blk) and any(r.get('type') == 'ACT' for r in blk)
                             for blk in stages[t]['requirements'])), None)
-                    st['nextIndex'] = on if on is not None else min(nxt)
+                    st['nextIndex'] = on if on is not None else min(nxt + extra)
                 else:
                     # Nothing says what follows: take the first stage above that can be reached straight away, not
                     # one on another route (its steps wait on another quest's progress or the alternative's items).
@@ -1509,6 +1656,10 @@ def link_stages(quests):
                              if any(direct(b, qid, given=had) for b in q['stages'][t]['requirements'])]
                     st['nextIndex'] = plain[0] if plain else higher[0]
                     st['next'] = [st['nextIndex']]
+            if extra and not st.get('finished') and not st.get('end'):
+                st['next'] = sorted(set(st.get('next') or []) | set(extra))
+                if st.get('nextIndex') is None:
+                    st['nextIndex'] = min(extra)
         _detours(qid, q)
 
 
@@ -2047,7 +2198,7 @@ def talk_data(world, quest_ids):
                     for pq, pn in p['_sets']:
                         if pq == q and pn not in entry[4]:
                             entry[4].append(pn)  # the conversation that sets this stage asks the question
-                    if depth < 4:
+                    if depth < 12:  # (Chalda's Caldera Priory: six questions before her offer, at 4 cut off)
                         pi = talk(p, sp, depth + 1)
                         if pi is not None and pi != idx:
                             entry[3].append(pi)

@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.6.2
+Wayfarer Data Builder 0.6.3
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -57,6 +57,15 @@ Velanda Omani's answer for Duke Dren's killer isn't the way on. Wayfarer's Journ
 game has them. The answers' player-level conditions are kept for the conversation checks
 as well. Wayfarer's Journal 0.8.6 uses both: Vivec is no longer the step in Hortator and Nerevarine before Tholer
 Saryoni gives you the key to his palace.
+
+From 0.6.3, an answer that only comes up in a conversation follows the stages its question is asked at: Staunch-Roots
+asks "Do you have any books for me?" once Slave Rising is at 10, and the answer that sets 25 names no stage itself, so
+before, freeing him was taken as the step after 10. An answer someone only offers while you carry something (Brogna
+gra-Uzuk's "[Give her the jerky.]", inside an "if" on the player's items in her script) now needs that item. A topic
+only a script gives you as it moves a quest on ("attacked while sleeping", which the Sleepers' script gives you with
+Sleepers Awake 3) is asked about only once that quest has got there. Questions several answers deep (Chalda's
+Caldera Priory, six before her offer) are followed all the way in the conversation checks, not cut off at four.
+Wayfarer's Journal 0.8.9 uses all of these.
 
 From 0.5.31, an answer only a faction's members get, from the same person on the same topic, isn't the next step
 after the answer everyone else got: Hlaren Ramoran, Miner Arobar, Garisa Llethri and Brara Morvayn agreeing to name
