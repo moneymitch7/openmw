@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.6.3
+Wayfarer Data Builder 0.6.4
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -57,6 +57,13 @@ Velanda Omani's answer for Duke Dren's killer isn't the way on. Wayfarer's Journ
 game has them. The answers' player-level conditions are kept for the conversation checks
 as well. Wayfarer's Journal 0.8.6 uses both: Vivec is no longer the step in Hortator and Nerevarine before Tholer
 Saryoni gives you the key to his palace.
+
+From 0.6.4, a stage a script's count sets partway through a quest (kills it counts) is no longer taken as where the
+quest begins, when it has stages before it: those come first. Morrowind Extended Cut's "Camonna Tong: Associates of
+Traitors" began at killing Attelivupis and his four guards, so Hlaalu Hortator showed "Kill Durus Amphia, Crito
+Spurius and 3 others" as another way past Nevena Ules, for players who never started the Camonna Tong line (or had
+killed Orvas Dren, who gives it). Also Bloodbath, Criminal Trade, The Maw of Oblivion, Invasion from Above, Assault
+on Lake Coronati, Storm Over Stormgate and Roadside Picnic now begin at their first stage. Any Wayfarer's Journal.
 
 From 0.6.3, an answer that only comes up in a conversation follows the stages its question is asked at: Staunch-Roots
 asks "Do you have any books for me?" once Slave Rising is at 10, and the answer that sets 25 names no stage itself, so

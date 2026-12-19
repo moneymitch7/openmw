@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.6.3'
+VERSION = '0.6.4'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1475,6 +1475,14 @@ def _death_ending(st):
             r.get('type') in ('ACT', 'ASK', 'PCL', 'IX', 'PUT') for r in blk) for blk in st['requirements'])
 
 
+def _counter_only(stage, qid):
+    """Whether every way into the stage is a script's count (kills it counts) that names no stage of this quest."""
+    reqs = stage.get('requirements') or []
+    return bool(reqs) and all(
+        any(r.get('type') == 'CNT' for r in blk) and not any(r.get('type') in ('ACT', 'ASK') for r in blk)
+        and not any(r.get('type') == 'JX' and r.get('variable') == qid for r in blk) for blk in reqs)
+
+
 def link_stages(quests):
     """The stages that can follow each stage (next) and the one to head for (nextIndex)."""
     for qid, q in quests.items():
@@ -1496,6 +1504,12 @@ def link_stages(quests):
                 if not any(oks) and any(holds(block + [f for r in block for f in r.get('floor') or ()], qid, s)
                                         for block in stages[t]['requirements']):
                     extra.append(t)
+                if s <= 0 and _counter_only(stages[t], qid) and any(
+                        0 < u < t and stages[u]['requirements'] for u in idxs):
+                    # a script's count partway through (Morrowind Extended Cut's "Associates of Traitors": Attelivupis
+                    # and his four guards, killed at the meeting Orvas Dren sends you to) isn't how the quest begins,
+                    # when stages before it are: those come first
+                    continue
                 if _members_only(stages[t], st):
                     # what the same answer gets a member of a faction, where this stage is what an outsider got (Hlaren
                     # Ramoran names a Redoran his Hortator outright; to an outsider he says to win Athyn Sarethi first)
@@ -1652,6 +1666,21 @@ def link_stages(quests):
                         st['end'] = True
                         continue
                     higher = [t for t in can if t not in members] or can or higher
+                    if s <= 0:
+                        # (nor, from the start, a script's count partway through: see above)
+                        counted = [t for t in higher if _counter_only(stages[t], qid) and any(
+                            0 < u < t and stages[u]['requirements'] for u in idxs)]
+                        if counted:
+                            higher = [t for t in higher if t not in counted] or higher
+                            # and then the first stage, when it only waits on other quests before it: that is where
+                            # the quest begins (Tamriel Rebuilt's "The Maw of Oblivion", given once the quest before
+                            # it is done), not a later conversation nothing gates
+                            first = min(higher)
+                            if all(any(r.get('type') == 'ACT' for r in blk) and any(
+                                    r.get('type') == 'JX' and r.get('variable') != qid
+                                    and r.get('operator') in (48, 50, 51) for r in blk)
+                                    for blk in stages[first]['requirements'] or [[]]):
+                                higher = [first]
                     plain = [t for t in higher
                              if any(direct(b, qid, given=had) for b in q['stages'][t]['requirements'])]
                     st['nextIndex'] = plain[0] if plain else higher[0]
