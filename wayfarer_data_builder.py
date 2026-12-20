@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.6.4'
+VERSION = '0.6.5'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -2317,6 +2317,155 @@ def write_talks(out_dir, talks):
             f.write('\n}\n')
 
 
+_TOPIC_WORD = re.compile(r"[a-z0-9'\-]+")
+_ADD_TOPIC = re.compile(r'addtopic\s*,?\s*"([^"]+)"|addtopic\s*,?\s*([^\s"]+)', re.I)
+_JX_OPS = {48: lambda a, b: a == b, 49: lambda a, b: a != b, 50: lambda a, b: a > b, 51: lambda a, b: a >= b,
+           52: lambda a, b: a < b, 53: lambda a, b: a <= b}
+_INFO_OPS = {'0': lambda a, b: a == b, '1': lambda a, b: a != b, '2': lambda a, b: a > b, '3': lambda a, b: a >= b,
+             '4': lambda a, b: a < b, '5': lambda a, b: a <= b}
+
+
+def unheard_topics(world, quests):
+    """For each quest, the stages at which a topic one of its steps asks about can't have been heard yet.
+
+    You can only ask about a topic you know, and you learn one when a line you're shown names it (a topic's answer,
+    a greeting, a persuasion reply; never a journal entry) or AddTopic adds it. A topic counts as heard by a stage
+    when one of those lines could have come by then: its conditions on the quest fit a stage up to there, it isn't
+    said by someone whose greeting at that stage always moves the quest on, a quest it needs can have begun, and
+    (for a topic's answer) its own topic could be heard by then too. A topic a script adds, and one that took the
+    quest to a stage it has passed, count as heard. Unsure counts as heard: Andreas Tucca can't be asked about the
+    artifact of chaos at the Harbinger's message (only the Artist names it), and Brevel can't be asked about the
+    hell of a mess until his greeting at 50 says it.
+    """
+    topics = {d['name'].lower() for d in world.dials.values() if d.get('type') == 0 and d.get('name')}
+    first = {}
+    for t in topics:
+        words = _TOPIC_WORD.findall(t)
+        if words:
+            first.setdefault(words[0], []).append((t, words))
+    teach = {}
+    for d in world.dials.values():
+        if d.get('type') not in (0, 2, 3) or not d.get('name'):
+            continue
+        dname = d['name'].lower()
+        for info in d['infos'].values():
+            found = set()
+            words = _TOPIC_WORD.findall((info.get('text') or '').lower().replace('@', ' ').replace('#', ' '))
+            for i, w in enumerate(words):
+                for t, seq in first.get(w, ()):
+                    if words[i:i + len(seq)] == seq:
+                        found.add(t)
+            for m in _ADD_TOPIC.finditer(info.get('result') or ''):
+                found.add((m.group(1) or m.group(2)).lower())
+            for t in found:
+                teach.setdefault(t, []).append((dname, d['type'], info))
+    by_script = set()
+    for text in world.scripts.values():
+        for m in _ADD_TOPIC.finditer(text or ''):
+            by_script.add((m.group(1) or m.group(2)).lower())
+
+    def stages_of(qid):
+        return sorted({0} | set(quests[qid]['stages'])) if qid in quests else [0]
+
+    def alt_key(alt):
+        return tuple(sorted(json.dumps(r, sort_keys=True) for r in alt))
+
+    def not_begun(other, qid, s):
+        # the other quest can't have begun while this one is at s: its first stage needs this one further on, or
+        # comes from the same thing as a later stage of this one (picking up the Wabbajack fragment)
+        if other not in quests:
+            return False
+        started = [i for i, st in quests[other]['stages'].items() if i > 0 and st['requirements']]
+        if not started:
+            return False
+        later = {alt_key(a) for i, st in quests[qid]['stages'].items() if i > s for a in st['requirements'] or ()}
+        for alt in quests[other]['stages'][min(started)]['requirements']:
+            if alt_key(alt) in later:
+                continue
+            if any(r.get('type') == 'JX' and r.get('variable') == qid and r.get('operator') in (48, 50, 51)
+                   and (r.get('value') or 0) > s for r in alt):
+                continue
+            return False
+        return True
+
+    greeted = {}
+
+    def greeted_at(qid, s):
+        # people whose greeting at s always moves the quest on: nothing else they say comes before it
+        if (qid, s) not in greeted:
+            who = set()
+            for i, st in quests[qid]['stages'].items():
+                if i <= s:
+                    continue
+                for alt in st['requirements'] or ():
+                    if not {r.get('type') for r in alt} <= {'DIA', 'JX', 'ACT'}:
+                        continue
+                    dia = [r for r in alt if r.get('type') == 'DIA']
+                    jx = [r for r in alt if r.get('type') == 'JX']
+                    if not dia or not all((r.get('variable') or '').lower().startswith('#dia: greeting') for r in dia):
+                        continue
+                    if not jx or not all(r.get('variable') == qid and _JX_OPS.get(r.get('operator'), lambda a, b: True)(
+                            s, r.get('value') or 0) for r in jx):
+                        continue
+                    who |= {r['object'].lower() for r in alt if r.get('type') == 'ACT' and r.get('object')}
+            greeted[(qid, s)] = who
+        return greeted[(qid, s)]
+
+    def could_come(info, qid, s):
+        journal = [c for c in info.get('conds', ()) if c['kind'] == '4']
+        mine = [c for c in journal if c['name'].lower() == qid]
+        if not mine and (info.get('actor') or '') in greeted_at(qid, s):
+            return False
+        for c in journal:
+            other = c['name'].lower()
+            if other != qid and c['op'] in ('0', '2', '3') and (c.get('value') or 0) > 0 and not_begun(other, qid, s):
+                return False
+        if not mine:
+            return True
+        for t in stages_of(qid):
+            if t > s:
+                break
+            if all(_INFO_OPS.get(c['op'], lambda a, b: True)(t, c.get('value') or 0) for c in mine):
+                return True
+        return False
+
+    def used_by(t, qid, s):
+        key = '#dia: ' + t
+        return any(0 < i <= s and any(r.get('type') == 'DIA' and (r.get('variable') or '').lower() == key
+                                      for alt in st['requirements'] or () for r in alt)
+                   for i, st in quests[qid]['stages'].items())
+
+    heard = {}
+
+    def can_hear(t, qid, s, stack=()):
+        if (t, qid, s) in heard:
+            return heard[(t, qid, s)]
+        if t in by_script or t not in topics or used_by(t, qid, s):
+            return True
+        if t in stack:
+            return False
+        ok = any(could_come(info, qid, s) and (dtype != 0 or can_hear(dname, qid, s, stack + (t,)))
+                 for dname, dtype, info in teach.get(t, ()))
+        if not stack:
+            heard[(t, qid, s)] = ok
+        return ok
+
+    out = {}
+    for qid, q in quests.items():
+        asked = set()
+        for st in q['stages'].values():
+            for alt in st['requirements'] or ():
+                for r in alt:
+                    v = (r.get('variable') or '').lower()
+                    if r.get('type') == 'DIA' and v.startswith('#dia: ') and v[6:] in topics:
+                        asked.add(v[6:])
+        for t in sorted(asked):
+            unheard = [s for s in stages_of(qid) if not can_hear(t, qid, s)]
+            if unheard:
+                out.setdefault(qid, {})[t] = unheard
+    return out
+
+
 def write_output(world, quests, out_dir, files):
     os.makedirs(out_dir, exist_ok=True)
     qout = {}
@@ -2338,6 +2487,8 @@ def write_output(world, quests, out_dir, files):
                 s['end'] = True  # an outcome nothing follows, though the quest isn't marked finished
             e[str(idx)] = s
         qout[qid] = e
+    for qid, unheard in unheard_topics(world, quests).items():
+        qout[qid]['unheard'] = unheard
 
     ids = needed_ids(world, quests)
     placed = {}
