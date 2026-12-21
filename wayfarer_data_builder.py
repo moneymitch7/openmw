@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.6.5'
+VERSION = '0.6.6'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -193,6 +193,7 @@ class World:
         self.travel = {}          # npc or creature id (lower) -> [{'pos': (x, y, z), 'cell': interior name or None}]
         self.script_locals = {}   # script id (lower) -> its local variables (lower)
         self.doors = {}           # (file index, ref index) -> door ref: {src, dest, lock, key, obj} or None
+        self.file_masters = {}    # file index -> the indexes of its masters
 
     # first pass: everything but the cells
     def read_records(self, index, path):
@@ -204,6 +205,8 @@ class World:
                 for sname, sdata in subrecords(data):
                     if sname == b'MAST':
                         masters.append(zstr(sdata).lower())
+                # the files this one was made against, for telling which topics its lines can name
+                self.file_masters[index] = {self.files.index(m) for m in masters if m in self.files}
                 continue
             sub = list(subrecords(data))
             if rtype == b'DIAL':
@@ -221,11 +224,13 @@ class World:
                 key = did.lower()
                 d = self.dials.get(key)
                 if d is None:
-                    # order: the info ids as the game searches them; prev: each one's previous-link (PNAM)
-                    d = {'type': dtype, 'name': did, 'infos': {}, 'order': [], 'prev': {}}
+                    # order: the info ids as the game searches them; prev: each one's previous-link (PNAM); files: the
+                    # content files that have this topic (made it or changed it)
+                    d = {'type': dtype, 'name': did, 'infos': {}, 'order': [], 'prev': {}, 'files': set()}
                     self.dials[key] = d
                 elif dtype is not None:
                     d['type'] = dtype
+                d['files'].add(index)
                 current_dial = d
                 continue
             if rtype == b'INFO':
@@ -274,6 +279,7 @@ class World:
                 iid = info.get('id')
                 if not iid:
                     continue
+                info['file'] = index
                 place_info(current_dial, iid, info.get('prev') or '')
                 if deleted:
                     current_dial['infos'].pop(iid, None)
@@ -1475,6 +1481,14 @@ def _death_ending(st):
             r.get('type') in ('ACT', 'ASK', 'PCL', 'IX', 'PUT') for r in blk) for blk in st['requirements'])
 
 
+def _object_ending(st):
+    """A stage that ends the quest when you use something a script watches (the floating Wabbajack fragment picked
+    up), with no conversation, death, item or stage of any quest to it."""
+    return bool(st.get('finished') and st['requirements']) and all(
+        any(r.get('type') == 'SCR' for r in blk) and not any(
+            r.get('type') in ('ACT', 'ASK', 'DX', 'IX', 'PUT', 'CNT', 'JX') for r in blk) for blk in st['requirements'])
+
+
 def _counter_only(stage, qid):
     """Whether every way into the stage is a script's count (kills it counts) that names no stage of this quest."""
     reqs = stage.get('requirements') or []
@@ -1489,10 +1503,12 @@ def link_stages(quests):
         if _record_of_events(qid, q):
             continue
         idxs = sorted(q['stages'])
+        held = set()  # stages whose way on left out an ending a script watches for (below)
         for i, s in enumerate(idxs):
             st = q['stages'][s]
             nxt, answered, on = [], False, None
             extra = []  # answers asked at this stage, by what their questions need (see _askers_items)
+            later = set()  # endings a script watches for you to use, left out once something else follows (below)
             sibling_answered = False
             stages = q['stages']
             for t in idxs:
@@ -1528,6 +1544,12 @@ def link_stages(quests):
                 # to go with him or turning him down are two answers to the same question, so having agreed, turning
                 # him down is no longer what comes next).
                 elif None in oks and s > 0 and stages[t].get('finished'):
+                    if _object_ending(stages[t]) and any(
+                            s < u < t and not stages[u].get('finished') and stages[u]['requirements'] for u in idxs):
+                        # something a script watches for you to use (Brushstrokes of Chaos's Wabbajack fragment) is
+                        # where the quest's stages lead, not a way round them: it follows only once none are left
+                        # (from the stage Andreas Tucca tells you where it is, not from when the Artist asks for it)
+                        later.add(t)
                     if _other_answer(stages[t], st):
                         answered = True
                     else:
@@ -1627,6 +1649,11 @@ def link_stages(quests):
                     if waits:
                         on = waits[0]
                         nxt = sorted(nxt + waits)
+            if later and any(t not in later for t in nxt + extra):
+                # (worked out with them, as what follows here decides the step on; then left out, when anything else
+                # follows: House Hlaalu's Stronghold built (a script, 300) isn't the step after asking Dondos Driler)
+                nxt = [t for t in nxt if t not in later] or sorted(extra)
+                held.add(s)
             if nxt:
                 st['next'] = nxt
             higher = [t for t in idxs if t > s]
@@ -1689,10 +1716,10 @@ def link_stages(quests):
                 st['next'] = sorted(set(st.get('next') or []) | set(extra))
                 if st.get('nextIndex') is None:
                     st['nextIndex'] = min(extra)
-        _detours(qid, q)
+        _detours(qid, q, held)
 
 
-def _detours(qid, q):
+def _detours(qid, q, held=()):
     """Steps that are a way round, not the way on: when everything that can follow a stage leads on to one stage a
     script sets, and that stage doesn't wait on any of them, it can follow straight away too. Ahemmusa Nerevarine:
     after Sinnammu Mirpal agrees to come, the talk with Hlireni Indavel ("Player of the Game") is one way to make Ald
@@ -1708,7 +1735,10 @@ def _detours(qid, q):
     for s in idxs:
         st = stages[s]
         nxt = st.get('next') or []
-        if s <= 0 or st.get('finished') or not nxt or any(stages[t].get('finished') for t in nxt):
+        if s <= 0 or st.get('finished') or not nxt or any(stages[t].get('finished') for t in nxt) or s in held:
+            # (nor where an ending a script watches for was left out: it still follows, later, so this isn't where
+            # everything leads to one stage. House Hlaalu's Stronghold: the queen at Shurdan-Raplay isn't to be cured
+            # before the egg mine's owner asks, which the script checks and these steps can't see)
             continue
         # (only several answers in conversations as the ways round: a script's steps, an escort arriving, or the one
         # conversation that moves things on, are the way on)
@@ -2318,6 +2348,14 @@ def write_talks(out_dir, talks):
 
 
 _TOPIC_WORD = re.compile(r"[a-z0-9'\-]+")
+_TOPIC_WORD_CASED = re.compile(r"[A-Za-z0-9'\-]+")  # the same words, in the line's own letters
+
+
+def _named(cased, i, n):
+    """Whether the n words from i are written as a name (Ashmelech, Baar Dau, Boots of the First Settler): the first
+    and every one of over three letters capitalised. Ordinary words (one more request, still alive) aren't."""
+    seq = cased[i:i + n]
+    return len(seq) == n and all(w[0].isupper() or w[0].isdigit() for k, w in enumerate(seq) if k == 0 or len(w) > 3)
 _ADD_TOPIC = re.compile(r'addtopic\s*,?\s*"([^"]+)"|addtopic\s*,?\s*([^\s"]+)', re.I)
 _JX_OPS = {48: lambda a, b: a == b, 49: lambda a, b: a != b, 50: lambda a, b: a > b, 51: lambda a, b: a >= b,
            52: lambda a, b: a < b, 53: lambda a, b: a <= b}
@@ -2333,9 +2371,11 @@ def unheard_topics(world, quests):
     when one of those lines could have come by then: its conditions on the quest fit a stage up to there, it isn't
     said by someone whose greeting at that stage always moves the quest on, a quest it needs can have begun, and
     (for a topic's answer) its own topic could be heard by then too. A topic a script adds, and one that took the
-    quest to a stage it has passed, count as heard. Unsure counts as heard: Andreas Tucca can't be asked about the
-    artifact of chaos at the Harbinger's message (only the Artist names it), and Brevel can't be asked about the
-    hell of a mess until his greeting at 50 says it.
+    quest to a stage it has passed, count as heard. A line names a topic only when it comes from a file that has the
+    topic, from one made against such a file, or names it as a name (0.6.6): plain Morrowind's Hlaren Ramoran saying
+    "one more request" doesn't give you Greymarch Dawn's, its Ashmelech does give you Pax Redoran's. Unsure counts
+    as heard: Andreas Tucca can't be asked about the artifact of chaos at the Harbinger's message (only the Artist
+    names it), and Brevel can't be asked about the hell of a mess until his greeting at 50 says it.
     """
     topics = {d['name'].lower() for d in world.dials.values() if d.get('type') == 0 and d.get('name')}
     first = {}
@@ -2343,6 +2383,16 @@ def unheard_topics(world, quests):
         words = _TOPIC_WORD.findall(t)
         if words:
             first.setdefault(words[0], []).append((t, words))
+    # each file with the files it was made against, theirs included: a line from any of them can name the topic
+    kin = {}
+
+    def kin_of(f):
+        if f not in kin:
+            kin[f] = {f}
+            for m in world.file_masters.get(f, ()):
+                kin[f] |= kin_of(m)
+        return kin[f]
+
     teach = {}
     for d in world.dials.values():
         if d.get('type') not in (0, 2, 3) or not d.get('name'):
@@ -2350,10 +2400,22 @@ def unheard_topics(world, quests):
         dname = d['name'].lower()
         for info in d['infos'].values():
             found = set()
-            words = _TOPIC_WORD.findall((info.get('text') or '').lower().replace('@', ' ').replace('#', ' '))
+            text = (info.get('text') or '').replace('@', ' ').replace('#', ' ')
+            words = _TOPIC_WORD.findall(text.lower())
+            cased = _TOPIC_WORD_CASED.findall(text)
+            if len(cased) != len(words):
+                cased = []
             for i, w in enumerate(words):
                 for t, seq in first.get(w, ()):
-                    if words[i:i + len(seq)] == seq:
+                    # A line names a topic for you when it comes from a file that has the topic, or one made against
+                    # such a file (Tamriel Rebuilt naming a Tamriel Data topic), or names it as a name (plain
+                    # Morrowind's Ashmelech, which Pax Redoran asks about). Elsewhere the same ordinary words are
+                    # chance: Hlaren Ramoran's "I have one more request" in plain Morrowind isn't how Greymarch Dawn's
+                    # Artist expects you to know her "one more request".
+                    if words[i:i + len(seq)] == seq and (
+                            info.get('file') is None
+                            or not kin_of(info['file']).isdisjoint(world.dials[t].get('files', ()))
+                            or _named(cased, i, len(seq))):
                         found.add(t)
             for m in _ADD_TOPIC.finditer(info.get('result') or ''):
                 found.add((m.group(1) or m.group(2)).lower())

@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.6.5
+Wayfarer Data Builder 0.6.6
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,12 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.6.6, a line only teaches a topic when it comes from a mod that has the topic (or one made against it), or
+names it as a name: plain Morrowind's Hlaren Ramoran saying "I have one more request" no longer counts as giving you
+Greymarch Dawn's "one more request", while its Ashmelech still gives you Pax Redoran's. And an ending a script
+watches for you to use or reach (Brushstrokes of Chaos's Wabbajack fragment, a stronghold's build timer) is shown
+only once the steps before it are done, not from the moment the quest begins.
 
 From 0.6.3, an answer that only comes up in a conversation follows the stages its question is asked at: Staunch-Roots
 asks "Do you have any books for me?" once Slave Rising is at 10, and the answer that sets 25 names no stage itself, so
