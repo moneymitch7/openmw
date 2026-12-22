@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.6.7'
+VERSION = '0.6.8'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1520,6 +1520,35 @@ def _object_ending(st):
             r.get('type') in ('ACT', 'ASK', 'DX', 'IX', 'PUT', 'CNT', 'JX') for r in blk) for blk in st['requirements'])
 
 
+def _turning_on(stage, contacts):
+    """A stage a script sets when someone the quest has you talk to dies, whenever that is (plain Morrowind's
+    ynglingScript: "I have killed the Hlaalu councilor Yngling Half-Troll", from his death at any point)."""
+    reqs = stage.get('requirements') or []
+    return bool(reqs) and all(
+        any(r.get('type') == 'SCR' for r in blk)
+        and not any(r.get('type') in ('JX', 'ACT', 'ASK', 'IX', 'PUT', 'CNT', 'DIS') for r in blk)
+        and any(r.get('type') == 'DX' for r in blk)
+        and all(r.get('variable') in contacts for r in blk if r.get('type') == 'DX') for blk in reqs)
+
+
+def _delivered_marks(quests):
+    """{quest: [(operator, stage)]}: the stages of a quest that the ending of another of the same name asks for
+    (Crassius Curio names you Hlaalu Hortator once each councilor's quest is at 50 or more)."""
+    marks = {}
+    for qid, q in quests.items():
+        for st in q['stages'].values():
+            if not st.get('finished'):
+                continue
+            for blk in st['requirements']:
+                for r in blk:
+                    other = quests.get(r.get('variable')) if r.get('type') == 'JX' else None
+                    # (a part of the same name: the councilors' quests are all "Hlaalu Hortator")
+                    if other is not None and r['variable'] != qid and r.get('operator') in (48, 51) \
+                            and q.get('name') and other.get('name') == q.get('name'):
+                        marks.setdefault(r['variable'], set()).add((r['operator'], r.get('value')))
+    return marks
+
+
 def _counter_only(stage, qid):
     """Whether every way into the stage is a script's count (kills it counts) that names no stage of this quest."""
     reqs = stage.get('requirements') or []
@@ -1530,11 +1559,14 @@ def _counter_only(stage, qid):
 
 def link_stages(quests):
     """The stages that can follow each stage (next) and the one to head for (nextIndex)."""
+    marks = _delivered_marks(quests)
     for qid, q in quests.items():
         if _record_of_events(qid, q):
             continue
         idxs = sorted(q['stages'])
         held = set()  # stages whose way on left out an ending a script watches for (below)
+        contacts = {r.get('object') for st in q['stages'].values() for blk in st['requirements'] for r in blk
+                    if r.get('type') == 'ACT' and r.get('object')}
         for i, s in enumerate(idxs):
             st = q['stages'][s]
             nxt, answered, on = [], False, None
@@ -1542,8 +1574,14 @@ def link_stages(quests):
             later = set()  # endings a script watches for you to use, left out once something else follows (below)
             sibling_answered = False
             stages = q['stages']
+            # Done with, as far as the ending of another quest of the same name is concerned (Yngling Half-Troll's
+            # vote, which Crassius Curio counts once it's at 50): killing them now isn't the step after; this part
+            # waits on that ending
+            delivered = s > 0 and any((op == 51 and s >= v) or (op == 48 and s == v) for op, v in marks.get(qid, ()))
             for t in idxs:
                 if t <= s:
+                    continue
+                if delivered and _turning_on(q['stages'][t], contacts):
                     continue
                 # (the stages its questions are asked at, which an answer takes from them, only say an answer can
                 # follow here: what else follows is worked out as before, and these are added after)
@@ -1712,6 +1750,12 @@ def link_stages(quests):
                     # ("Castle Karstaag", once the bear hunt is done), not 20, which can't follow
                     can = [t for t in higher if not stages[t]['requirements'] or any(
                         holds(b, qid, s) is not False for b in stages[t]['requirements'])]
+                    if delivered:
+                        # (nor, done with, their death: above)
+                        can = [t for t in can if not _turning_on(stages[t], contacts)]
+                        higher = [t for t in higher if not _turning_on(stages[t], contacts)]
+                        if not higher:
+                            continue
                     # the other outcome of the very step that reached this stage, when it can't be had any more
                     # (Project Cyrodiil's alms: asked for a donation, Borgush gro-Ulius either gives (1) or doesn't
                     # (2), each only while the quest hasn't begun): with nothing else that can follow, this stage is

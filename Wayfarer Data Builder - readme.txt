@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.6.7
+Wayfarer Data Builder 0.6.8
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,10 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.6.8, once a part of a quest made of parts has given what its ending needs (Yngling Half-Troll's vote for
+Hlaalu Hortator, bought), killing that person is no longer shown as the step after: the part waits on the ending
+(Crassius Curio) like the other councilors'.
 
 From 0.6.7, an answer that waits on a variable only scripts change, in a way the data can't describe, isn't shown
 beside a way that can be: Pax Redoran's Yngling Half-Troll names you Hortator once the three blighted rats in his
