@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.6.6'
+VERSION = '0.6.7'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -627,6 +627,7 @@ def script_sources(text, owner):
     return out
 
 
+TALK_SET_RE = re.compile(r'\bset\s+(?:(?:"[^"]+"|[\w\'\-]+)\s*\.\s*)?(\w+)\s+to\b', re.I)
 SET_RE = re.compile(r'^set\s+(?:"([^"]+)"|([\w\'\-]+))(?:\s*\.\s*(\w+))?\s+to\s+(-?[\d\.]+)\s*$', re.I)
 DECL_RE = re.compile(r'^\s*(?:short|long|float)\s+(\w+)', re.I | re.M)
 SELF_ITEM_RE = re.compile(r'(?<![>\w])getitemcount\s*,?\s*' + ID + CMP, re.I)
@@ -1145,6 +1146,22 @@ def _actors(block):
     return out
 
 
+def drop_untold_routes(quests):
+    """A way to a stage that waits on a variable of the speaker's that nothing tellable sets isn't shown beside one that
+    can be: LGNPC Pax Redoran's Yngling Half-Troll moves "Hlaalu Hortator" on once the three blighted rats in his
+    basement are dead, or once they have all been cured (his gameRatsCured, which each rat's script adds to). Without
+    the cure the second way had no step left but "ask him about Hlaalu Hortator", shown from the moment he gave you the
+    key. Kept, without the wait, when there is no other way."""
+    for q in quests.values():
+        for st in q['stages'].values():
+            blocks = st['requirements']
+            told = [b for b in blocks if not any(r.get('type') == 'UNTOLD' for r in b)]
+            if told and len(told) < len(blocks):
+                blocks[:] = told
+            for b in blocks:
+                b[:] = [r for r in b if r.get('type') != 'UNTOLD']
+
+
 def drop_other_quests_deaths(quests):
     """A script's way to a stage that waits on someone of another quest being dead is a condition, not a step: a
     mod's Tarancur turns up for "Recruit or Kill Llarar Bereloth" once Manwe of "Manwe's Dues" is dead, and the
@@ -1261,6 +1278,10 @@ def build(world):
     COUNTERS.clear()
     COUNTERS.update(find_counters(world, owners))
 
+    # the variables a conversation sets ("set questStatus to 2" as an answer is given)
+    talk_set = {m.group(1).lower() for d in world.dials.values() for info in d['infos'].values()
+                for m in TALK_SET_RE.finditer(info.get('result') or '')}
+
     # dialogue
     for did, d in world.dials.items():
         if d['type'] == 4:
@@ -1286,6 +1307,15 @@ def build(world):
                                 # answer for Duke Dren's killer isn't the way on)
                                 reqs.append({'type': 'GV', 'operator': r['operator'], 'value': r['value'],
                                              'variable': r['variable']})
+                            elif (r['variable'] not in talk_set and r['variable'] not in setters
+                                  and not _compare(0.0, r['operator'], r['value'])):
+                                # the speaker's own variable, set only by scripts in a way that can't be told
+                                # (gameRatsCured, which each of Yngling Half-Troll's blighted rats adds to as it is
+                                # cured): not yet true at the start, so this answer waits on it (see
+                                # drop_untold_routes). One a conversation sets (Somutis Vunnis's, as each Imperial Cult
+                                # errand is taken or turned down) is the conversation's own doing, and one a script sets
+                                # outright may already be set (Claudine Hesault's "floating"): no wait.
+                                reqs.append({'type': 'UNTOLD', 'variable': r['variable']})
                     else:
                         reqs.append(r)
                 add_source(quest, stage, reqs)
@@ -1309,6 +1339,7 @@ def build(world):
                 reqs = [scr] + reqs
                 add_source(quest, stage, reqs)
 
+    drop_untold_routes(quests)
     drop_other_quests_deaths(quests)
     merge_escorts(quests, world)
     wanted = {(r['variable'], r['value']) for q in quests.values() for st in q['stages'].values()
