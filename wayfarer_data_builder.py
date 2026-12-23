@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.6.9'
+VERSION = '0.7.0'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1349,6 +1349,7 @@ def build(world):
         if st is not None and (not st['requirements'] or (qid, float(idx)) not in wanted):
             del quests[qid]['stages'][idx]
 
+    drop_harder_ways(quests)
     link_stages(quests)
     for q in quests.values():
         q.pop('given', None)
@@ -1557,6 +1558,40 @@ def _counter_only(stage, qid):
         and not any(r.get('type') == 'JX' and r.get('variable') == qid for r in blk) for blk in reqs)
 
 
+def _req_key(r):
+    return tuple(sorted((k, json.dumps(v, sort_keys=True)) for k, v in r.items()))
+
+
+def drop_harder_ways(quests):
+    """A way to a stage that asks for everything another way to it asks for, and more, is left out: Pax Redoran's
+    Aryon ends "Telvanni Hortator: Odirniran" once Remasa Othril is dead, and has a line for Remasa and Milyn Faram
+    both dead too; listed, it read "Kill Remasa Othril and Milyn Faram", the Telvanni you were sent to help."""
+    for q in quests.values():
+        for st in q['stages'].values():
+            blocks = st['requirements']
+            if len(blocks) < 2:
+                continue
+            keys = [frozenset(_req_key(r) for r in b) for b in blocks]
+            keep = [b for i, b in enumerate(blocks)
+                    if not any(j != i and keys[j] < keys[i] for j in range(len(blocks)))]
+            if len(keep) < len(blocks):
+                blocks[:] = keep
+
+
+def _met_in_passing(stage):
+    """A stage that comes from being greeted by anyone of a kind (a faction, a class, a cell), with no one named: the
+    Hlaalu besieging Odirniran warn you off as you arrive. It happens on the way; it isn't where to head."""
+    reqs = stage.get('requirements') or []
+    return bool(reqs) and all(
+        any(r.get('type') == 'ASK' and str(r.get('variable', '')).lower().startswith('#dia: greeting') for r in blk)
+        and not any(r.get('type') == 'ACT' or r.get('type') in ('IX', 'PUT', 'DX', 'CNT', 'PCL') for r in blk)
+        for blk in reqs)
+
+
+def _named_talk(stage):
+    return any(r.get('type') == 'ACT' and r.get('object') for blk in stage.get('requirements') or [] for r in blk)
+
+
 def link_stages(quests):
     """The stages that can follow each stage (next) and the one to head for (nextIndex)."""
     marks = _delivered_marks(quests)
@@ -1739,7 +1774,14 @@ def link_stages(quests):
                             any(r.get('type') == 'JX' and r.get('variable') == qid and r.get('operator') == 48
                                 and r.get('value') == s for r in blk) and any(r.get('type') == 'ACT' for r in blk)
                             for blk in stages[t]['requirements'])), None)
-                    st['nextIndex'] = on if on is not None else min(nxt + extra)
+                    pool = nxt + extra
+                    if on is None:
+                        # not a greeting met on the way, when a named conversation can come next (see
+                        # _met_in_passing): Milyn Faram, whom the entry says to speak with first
+                        named = [t for t in pool if not _met_in_passing(stages[t]) and _named_talk(stages[t])]
+                        if named and _met_in_passing(stages[min(pool)]):
+                            pool = named
+                    st['nextIndex'] = on if on is not None else min(pool)
                 else:
                     # Nothing says what follows: take the first stage above that can be reached straight away, not
                     # one on another route (its steps wait on another quest's progress or the alternative's items).
