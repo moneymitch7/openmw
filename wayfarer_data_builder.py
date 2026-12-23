@@ -18,7 +18,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.6.8'
+VERSION = '0.6.9'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1755,6 +1755,9 @@ def link_stages(quests):
                         can = [t for t in can if not _turning_on(stages[t], contacts)]
                         higher = [t for t in higher if not _turning_on(stages[t], contacts)]
                         if not higher:
+                            # where this part ends (the journal would otherwise take the first stage above as the
+                            # step on: his death, again)
+                            st['end'] = True
                             continue
                     # the other outcome of the very step that reached this stage, when it can't be had any more
                     # (Project Cyrodiil's alms: asked for a donation, Borgush gro-Ulius either gives (1) or doesn't
