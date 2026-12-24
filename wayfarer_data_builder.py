@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.1'
+VERSION = '0.7.2'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -857,6 +857,26 @@ def info_requirements(world, dial, info):
             # fake soul gem is in it). Worked out later into what the player does to set it (resolve_variables).
             reqs.append({'type': 'VAR', 'operator': opn, 'value': val, 'variable': name,
                          'owner': info['actor'] if kind == '3' else None})
+    if dial.get('type') != 4 and info.get('actor') and (info.get('index') or 0) > 0:
+        # the disposition the speaker must have towards you (Master Neloth gives his vote for Hortator at 70; below it
+        # he turns you away)
+        reqs.append({'type': 'DISP', 'operator': 51, 'value': float(info['index']), 'variable': info['actor']})
+    for c in info['conds']:
+        # the player's sex: PC Sex (0 male, 1 female), or Same Sex as the speaker (Mistress Dratha hears out women;
+        # a man has to plead)
+        if c['kind'] != '1' or c['func'] not in ('38', '44') or (c.get('op') or '0') not in '01':
+            continue
+        v = int(c.get('value', 0))
+        if c['func'] == '38':
+            female = v == 1
+        else:
+            sp = world.objects.get(info.get('actor') or '') or {}
+            if 'female' not in sp:
+                continue
+            female = sp['female'] if v == 1 else not sp['female']
+        if (c.get('op') or '0') == '1':
+            female = not female
+        reqs.append({'type': 'SEX', 'operator': 48, 'value': 1.0 if female else 0.0})
     pcf = info.get('pcfaction')
     if pcf and pcf != 'ffff':
         # only for a member of a faction (Hlaren Ramoran names a Redoran his Hortator outright; an outsider is told he
@@ -1287,6 +1307,7 @@ def build(world):
                 for m in TALK_SET_RE.finditer(info.get('result') or '')}
 
     blocked = _said_already(world)
+    tallies = find_tallies(world)
 
     # dialogue
     for did, d in world.dials.items():
@@ -1315,7 +1336,8 @@ def build(world):
                                 # a global no one object's script sets: the journal reads it as it is (from 0.6.1;
                                 # Rise of House Telvanni's RoHT_PCKilledDukeDren, before which Velanda Omani's
                                 # answer for Duke Dren's killer isn't the way on)
-                                reqs.append({'type': 'GV', 'operator': r['operator'], 'value': r['value'],
+                                reqs.append({'type': 'TALLY' if r['variable'] in tallies else 'GV',
+                                             'operator': r['operator'], 'value': r['value'],
                                              'variable': r['variable']})
                             elif (r['variable'] not in talk_set and r['variable'] not in setters
                                   and not _compare(0.0, r['operator'], r['value'])):
@@ -1364,6 +1386,11 @@ def build(world):
             quests[qid]['_blocked'] = pairs
     ACTOR_NAMES.clear()
     ACTOR_NAMES.update({oid: o['name'] for oid, o in world.objects.items() if o.get('name')})
+    for q in quests.values():
+        used = {r['variable'] for st in q['stages'].values() for blk in st['requirements'] for r in blk
+                if r.get('type') == 'TALLY'}
+        if used:
+            q['tally'] = {g: tallies[g] for g in sorted(used)}
     link_stages(quests)
     drop_harder_ways(quests)  # (after: only what is shown, not what can follow)
     for q in quests.values():
@@ -1649,6 +1676,134 @@ def _past(a, c):
     20): not one that's only not yet true."""
     op, v = c.get('op') or '0', float(c.get('value', 0))
     return {'0': v < a, '4': v <= a, '5': v < a}.get(op, False)
+
+
+NEG = {48: 49, 49: 48, 50: 53, 51: 52, 52: 51, 53: 50}
+OP_OF = {'==': 48, '=': 48, '!=': 49, '>': 50, '>=': 51, '<': 52, '<=': 53}
+TALLY_COND_RE = re.compile(
+    r'^\(?\s*(getjournalindex|getdeadcount)\s*,?\s*(?:"([^"]+)"|([\w\-]+))\s*(==|!=|>=|<=|>|<|=)\s*(-?\d+)\s*\)?$', re.I)
+
+
+def _tally_cond(expr):
+    """A condition of a vote-counting script, as the journal checks one: ['J', quest, op, value] or ['D', who, op,
+    value]; None when it's something else."""
+    m = TALLY_COND_RE.match(expr.strip())
+    if not m:
+        return None
+    kind = 'J' if m.group(1).lower() == 'getjournalindex' else 'D'
+    return [kind, (m.group(2) or m.group(3)).lower(), OP_OF[m.group(4)], int(m.group(5))]
+
+
+def _tally_script(text, g):
+    """The items a script counts into global g, if it sets g to 0 and then adds one per item, each in an if of its own
+    (Tamriel Rebuilt's CountTelvanniHortator: each councilor's vote, or their death): [[alternative, ...], ...], each
+    alternative a list of conditions that all hold. None when anything in it can't be read."""
+    reset = re.compile(r'^set\s+' + re.escape(g) + r'\s+to\s+0(\.0*)?$', re.I)
+    inc = re.compile(r'^set\s+' + re.escape(g) + r'\s+to\s+\(?\s*' + re.escape(g) + r'\s*\+\s*1\s*\)?$', re.I)
+    items, stack, chain, was_reset = {}, [], -1, False
+    for raw in text.splitlines():
+        line = strip_comment(raw).strip()
+        if not line:
+            continue
+        low = line.lower()
+        if reset.match(line):
+            was_reset = True
+            continue
+        head = re.match(r'^(if|elseif)\b(.*)$', low)
+        if head:
+            cond = _tally_cond(head.group(2))
+            if cond is None:
+                return None
+            if head.group(1) == 'if':
+                if not stack:
+                    chain += 1
+                stack.append({'now': [cond], 'before': []})
+            else:
+                if not stack:
+                    return None
+                top = stack[-1]
+                top['before'] = top['before'] + [[c[0], c[1], NEG[c[2]], c[3]] for c in top['now']]
+                top['now'] = [cond]
+            continue
+        if low == 'else' or low.startswith('else ') or low.startswith('else;'):
+            if not stack:
+                return None
+            top = stack[-1]
+            top['before'] = top['before'] + [[c[0], c[1], NEG[c[2]], c[3]] for c in top['now']]
+            top['now'] = []
+            continue
+        if low.startswith('endif'):
+            if not stack:
+                return None
+            stack.pop()
+            continue
+        if inc.match(line):
+            if not stack:
+                return None
+            path = []
+            for level in stack:
+                path += level['before'] + level['now']
+            items.setdefault(chain, []).append(path)
+            continue
+        if g in low:
+            return None  # g changed some other way
+    if not was_reset or not items:
+        return None
+    return [items[k] for k in sorted(items)]
+
+
+def find_tallies(world):
+    """Globals that count how much of a goal is done, item by item, in a way the journal can follow:
+    {global: [{'q': quest, 'k': who to kill, 'a': [[condition, ...], ...]}, ...]}.
+    A script that sets the global to 0 and adds one for each item (Tamriel Rebuilt's count of Telvanni votes: each
+    councilor who voted for you, or is dead), or the answers that add one as they write a quest's stage (Tamriel
+    Rebuilt's count of the tribes that have named you Nerevarine). Each item: the quest its steps come from, and who
+    counts dead if only a death does (Archmagister Gothren never votes for you)."""
+    out = {}
+    wanted = set()
+    for d in world.dials.values():
+        for i in d['infos'].values():
+            for c in i['conds']:
+                if c['kind'] == '2':
+                    wanted.add(c['name'].lower())
+    for g in wanted:
+        lists = []
+        for text in world.scripts.values():
+            if g in text.lower():
+                t = _tally_script(text, g)
+                if t:
+                    lists.append(t)
+        inc = re.compile(r'set\s+' + re.escape(g) + r'\s+to\s+\(?\s*' + re.escape(g) + r'\s*\+\s*1', re.I)
+        by_quest = {}
+        talk_ok = True
+        for d in world.dials.values():
+            if d['type'] == 4:
+                continue
+            for i in d['infos'].values():
+                r = i.get('result') or ''
+                if not inc.search(r):
+                    continue
+                ws = [(q, st) for q, st in result_stages(r) if st > 0]
+                if not ws:
+                    talk_ok = False
+                    continue
+                q, st = ws[-1]
+                by_quest.setdefault(q, set()).add(st)
+        if lists and len(lists) == 1 and not by_quest:
+            items = []
+            for alts in lists[0]:
+                quests = [c[1] for alt in alts for c in alt if c[0] == 'J' and c[2] in (50, 51)]
+                kills = {c[1] for alt in alts for c in alt if c[0] == 'D' and c[2] in (50, 51)}
+                item = {'a': alts}
+                if quests:
+                    item['q'] = quests[-1]  # (the councilor's own: after "HT_BaladasAlly >= 100", "B7_BaladasHort")
+                if len(kills) == 1 and not quests:
+                    item['k'] = next(iter(kills))
+                items.append(item)
+            out[g] = items
+        elif by_quest and talk_ok and not lists:
+            out[g] = [{'q': q, 'a': [[['J', q, 51, st]] for st in sorted(sts)]} for q, sts in sorted(by_quest.items())]
+    return out
 
 
 def _said_already(world):
@@ -2896,6 +3051,8 @@ def write_output(world, quests, out_dir, files):
             if st.get('end'):
                 s['end'] = True  # an outcome nothing follows, though the quest isn't marked finished
             e[str(idx)] = s
+        if q.get('tally'):
+            e['tally'] = q['tally']  # (Wayfarer Data Builder 0.7.2: what a counted goal is made of; see find_tallies)
         qout[qid] = e
     for qid, unheard in unheard_topics(world, quests).items():
         qout[qid]['unheard'] = unheard
