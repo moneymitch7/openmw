@@ -1677,11 +1677,11 @@ FAIL_WORDS = re.compile(
     r"(?:pleased|happy)|(?:wasn't|was not) (?:very |too )?(?:pleased|happy)|unhappy|frustrat\w*|outraged|horrified|"
     r"regrets?|shame|expelled|no (?:more|further) (?:tasks|duties|orders|work|dealings)|refus\w+|cannot|can no longer|"
     r"can't|won't be able|will not be able|not be able|never|lost|too late|unable|unfortunately|no reward|"
-    r"paid me nothing|attacked me|swore vengeance|mistake|wrong|blamed|denounce|grief|saddened|sad that|"
+    r"paid me nothing|attacked me (?:for|after)|I murdered|no longer be able|swore vengeance|mistake|wrong|blamed|denounce|grief|saddened|sad that|"
     r"should not have|shouldn't have|before (?:I|he|she) could|without hearing|in my care|died on|"
-    r"allowed someone to die|will no longer|mourn)\b", re.I)
-THANKS_WORDS = re.compile(r"\b(thank\w*|reward\w*|paid me|grateful|gratitude|pleased|glad|congratulat\w*|praised|"
-                          r"consoled|bounty)\b", re.I)
+    r"allowed someone to die|will no longer (?:talk|speak|give|offer|deal|work|trust|help)|mourn)\b", re.I)
+THANKS_WORDS = re.compile(r"\b(thank\w*|reward\w*|paid me|was paid|grateful|gratitude|pleased|glad|congratulat\w*|"
+                          r"praised|consoled|bounty|nevertheless)\b", re.I)
 NO_THANKS = re.compile(r"(no reward|not reward|without (?:a|any) reward|nothing|didn't (?:give|pay)|did not (?:give|pay)|"
                        r"refus\w+ to (?:reward|compensate|pay)|denied any gratitude|not pleased|wasn't pleased|"
                        r"was not pleased|far from pleased)", re.I)
