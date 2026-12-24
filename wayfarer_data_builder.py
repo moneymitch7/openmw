@@ -628,6 +628,7 @@ def script_sources(text, owner):
     return out
 
 
+ACTOR_NAMES = {}  # object id -> its name, for _met_in_passing
 TALK_SET_RE = re.compile(r'\bset\s+(?:(?:"[^"]+"|[\w\'\-]+)\s*\.\s*)?(\w+)\s+to\b', re.I)
 SET_RE = re.compile(r'^set\s+(?:"([^"]+)"|([\w\'\-]+))(?:\s*\.\s*(\w+))?\s+to\s+(-?[\d\.]+)\s*$', re.I)
 DECL_RE = re.compile(r'^\s*(?:short|long|float)\s+(\w+)', re.I | re.M)
@@ -1352,8 +1353,10 @@ def build(world):
         if st is not None and (not st['requirements'] or (qid, float(idx)) not in wanted):
             del quests[qid]['stages'][idx]
 
-    drop_harder_ways(quests)
+    ACTOR_NAMES.clear()
+    ACTOR_NAMES.update({oid: o['name'] for oid, o in world.objects.items() if o.get('name')})
     link_stages(quests)
+    drop_harder_ways(quests)  # (after: only what is shown, not what can follow)
     for q in quests.values():
         q.pop('given', None)
         for st in q['stages'].values():
@@ -1613,11 +1616,13 @@ def _said_alike(a, b, qid):
     def ways(st):
         out = set()
         for blk in st.get('requirements') or []:
-            acts = [r for r in blk if r.get('type') == 'ACT']
-            if not acts or any(r.get('type') == 'JX' and r.get('variable') == qid for r in blk):
+            if not any(r.get('type') == 'ACT' for r in blk) or any(
+                    r.get('type') == 'JX' and r.get('variable') == qid for r in blk):
                 return None
-            out |= {(r.get('object'), r.get('variable'), r.get('choice')) for r in acts}
+            out.add(frozenset(_req_key(r) for r in blk))
         return out or None
+    # (every way into b is a way into a, conditions and all: Mistress Eldale's refusal (30) and her yes (50) read
+    # almost alike, but the yes waits on more)
     wa, wb = ways(a), ways(b)
     return wa is not None and wb is not None and wb <= wa
 
@@ -1814,7 +1819,14 @@ def link_stages(quests):
                     if on is None:
                         # not a greeting met on the way, when a named conversation can come next (see
                         # _met_in_passing): Milyn Faram, whom the entry says to speak with first
-                        named = [t for t in pool if not _met_in_passing(stages[t]) and _named_talk(stages[t])]
+                        # (only someone the entry itself names: Moranie's "give it to one of the guards" is the
+                        # step, not Fentus's thanks after it)
+                        said = (st.get('_text') or '').lower()
+                        named = [t for t in pool if not _met_in_passing(stages[t]) and any(
+                            r.get('type') == 'ACT' and r.get('object')
+                            and (ACTOR_NAMES.get(r['object']) or '').lower() in said
+                            and len(ACTOR_NAMES.get(r['object']) or '') >= 4
+                            for blk in stages[t]['requirements'] for r in blk)]
                         if named and _met_in_passing(stages[min(pool)]):
                             pool = named
                     st['nextIndex'] = on if on is not None else min(pool)
