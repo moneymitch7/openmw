@@ -1733,7 +1733,8 @@ def _said_already(world):
             continue
         stages = {i.get('index') for i in q['infos'].values() if i.get('index')}
         for a in stages:
-            if a and a < b and not any(said(d, info, quest, a) for d, info in lines):
+            if a and a < b and not any((quest, a) in set(result_stages(info.get('result'))) or said(d, info, quest, a)
+                                       for d, info in lines):  # (the same line writing both: one after the other)
                 out.setdefault(quest, set()).add((a, b))
     return out
 
