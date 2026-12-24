@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.5'
+VERSION = '0.7.6'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1416,7 +1416,7 @@ def build(world):
             quests[qid]['_blocked'] = pairs
     ACTOR_NAMES.clear()
     ACTOR_NAMES.update({oid: o['name'] for oid, o in world.objects.items() if o.get('name')})
-    for q in quests.values():
+    for qid, q in quests.items():
         needs = {}
         for st in q['stages'].values():
             for blk in st['requirements']:
@@ -1448,6 +1448,17 @@ def build(world):
                     it['q'] = own[0] if own else (cands[0] if cands else None)
                     if it['q'] is None:
                         it.pop('q')
+                else:
+                    # (one only a death counts for: still the quest of the goal's name where you speak with them, so
+                    # that quest's entries keep the goal's list - Archmagister Gothren, asked about his vote, is the
+                    # latest entry of Telvanni Hortator, and the list gave way to asking him again)
+                    who = it['k'].lower()
+                    for oid, other in quests.items():
+                        if oid != qid and other.get('name') and other.get('name') == q.get('name') and any(
+                                r.get('type') == 'ACT' and (r.get('object') or '').lower() == who
+                                for st in other['stages'].values() for blk in st['requirements'] for r in blk):
+                            it['q'] = oid
+                            break
                 out.append(it)
             keep[g] = out
         if keep:
