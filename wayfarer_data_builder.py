@@ -1760,29 +1760,27 @@ def _said_already(world):
             if not own:
                 continue
             choice_paths(d)
-            roots, todo, seen = [], [info], set()
+            # (back up the conversation to the questions that write another quest's stage: each way to this answer
+            # must pass one)
+            roots, marks, todo, seen = [], set(), [info], set()
             while todo:
                 x = todo.pop()
                 if id(x) in seen:
                     continue
                 seen.add(id(x))
+                ws = [(q, st) for q, st in result_stages(x.get('result')) if q not in own and st > 0] \
+                    if x is not info else []
                 askers = [d['infos'][i] for i in d['_askers'].get(x['id']) or [] if i in d['infos']]
-                if x is not info and _choice_of(x) is None:
+                if ws:
                     roots.append(x)
-                elif askers and len(seen) < 32:
+                    marks |= set(ws)
+                elif _choice_of(x) is not None and askers and len(seen) < 32:
                     todo.extend(askers)
                 else:
                     roots = None
                     break
             if not roots:
                 continue
-            marks = set()
-            for r in roots:
-                ws = [(q, st) for q, st in result_stages(r.get('result')) if q not in own and st > 0]
-                if not ws:
-                    marks = None
-                    break
-                marks |= set(ws)
             quests_marked = {q for q, _ in marks or ()}
             if len(quests_marked) != 1:
                 continue
