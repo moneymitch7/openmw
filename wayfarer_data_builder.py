@@ -1638,6 +1638,13 @@ def _cond_key(c):
     return c['kind'], c['func'], c['op'], c['name'].lower(), float(c.get('value', 0))
 
 
+def _past(a, c):
+    """Whether a condition on a quest's journal is false at a and stays so as the quest goes on (Journal X < 20, at
+    20): not one that's only not yet true."""
+    op, v = c.get('op') or '0', float(c.get('value', 0))
+    return {'0': v < a, '4': v <= a, '5': v < a}.get(op, False)
+
+
 def _said_already(world):
     """For each quest, the pairs (a, b) where stage b can't follow stage a: every reply that writes b has, before it in
     its topic, a line of the same speaker that says something else once the journal is at a, needing nothing b's
@@ -1707,8 +1714,7 @@ def _said_already(world):
         # whether the line can still be said with the journal at a: what it needs of the quest holds, nothing before
         # it says something else instead, and, given as an answer, a line that asks the question can be said too
         for c in info['conds']:
-            if c['kind'] == '4' and c['name'].lower() == quest and not _compare(
-                    float(a), ord(c.get('op') or '0'), float(c.get('value', 0))):
+            if c['kind'] == '4' and c['name'].lower() == quest and _past(a, c):
                 return False
         if blocks(d, info, quest, a):
             return False
