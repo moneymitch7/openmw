@@ -1563,7 +1563,7 @@ def _req_key(r):
 
 
 def drop_harder_ways(quests):
-    """A way to a stage that asks for everything another way to it asks for, and more, is left out: Pax Redoran's
+    """A way to a stage that asks for everything another way to it asks for, and a death more, is left out: Pax Redoran's
     Aryon ends "Telvanni Hortator: Odirniran" once Remasa Othril is dead, and has a line for Remasa and Milyn Faram
     both dead too; listed, it read "Kill Remasa Othril and Milyn Faram", the Telvanni you were sent to help."""
     for q in quests.values():
@@ -1571,9 +1571,17 @@ def drop_harder_ways(quests):
             blocks = st['requirements']
             if len(blocks) < 2:
                 continue
+            # (only where what it asks for more is someone's death: any other extra may stand for a condition the
+            # data can't describe on the easier way, and leaving it out would show that way as easier than it is)
             keys = [frozenset(_req_key(r) for r in b) for b in blocks]
+
+            def harder(i, j):
+                if not keys[j] < keys[i]:
+                    return False
+                extra = [r for r in blocks[i] if _req_key(r) not in keys[j]]
+                return all(r.get('type') == 'DX' and r.get('operator') in (50, 51) for r in extra)
             keep = [b for i, b in enumerate(blocks)
-                    if not any(j != i and keys[j] < keys[i] for j in range(len(blocks)))]
+                    if not any(j != i and harder(i, j) for j in range(len(blocks)))]
             if len(keep) < len(blocks):
                 blocks[:] = keep
 
@@ -1586,6 +1594,20 @@ def _met_in_passing(stage):
         any(r.get('type') == 'ASK' and str(r.get('variable', '')).lower().startswith('#dia: greeting') for r in blk)
         and not any(r.get('type') == 'ACT' or r.get('type') in ('IX', 'PUT', 'DX', 'CNT', 'PCL') for r in blk)
         for blk in reqs)
+
+
+def _said_alike(stage, qid):
+    """The conversations (who, topic, answer) that set a stage, when nothing else does and none of them waits on this
+    quest's progress: Aryon's agreement to name you Telvanni Hortator writes one of three near-identical entries (50,
+    and 55 and 60 that mods added), from the same answer."""
+    out = set()
+    for blk in stage.get('requirements') or []:
+        acts = [r for r in blk if r.get('type') == 'ACT']
+        if not acts or any(r.get('type') == 'JX' and r.get('variable') == qid for r in blk) \
+                or any(r.get('type') in ('SCR', 'DX', 'IX', 'PUT', 'CNT', 'PCL', 'DIS') for r in blk):
+            return None
+        out |= {(r.get('object'), r.get('variable'), r.get('choice')) for r in acts}
+    return out or None
 
 
 def _named_talk(stage):
@@ -1612,12 +1634,15 @@ def link_stages(quests):
             # Done with, as far as the ending of another quest of the same name is concerned (Yngling Half-Troll's
             # vote, which Crassius Curio counts once it's at 50): killing them now isn't the step after; this part
             # waits on that ending
+            mine = _said_alike(st, qid)
             delivered = s > 0 and any((op == 51 and s >= v) or (op == 48 and s == v) for op, v in marks.get(qid, ()))
             for t in idxs:
                 if t <= s:
                     continue
                 if delivered and _turning_on(q['stages'][t], contacts):
                     continue
+                if mine is not None and (_said_alike(q['stages'][t], qid) or {None}) <= mine:
+                    continue  # another wording of the entry this stage is (see _said_alike)
                 # (the stages its questions are asked at, which an answer takes from them, only say an answer can
                 # follow here: what else follows is worked out as before, and these are added after)
                 oks = [holds(block, qid, s) for block in stages[t]['requirements']]
@@ -1792,6 +1817,13 @@ def link_stages(quests):
                     # ("Castle Karstaag", once the bear hunt is done), not 20, which can't follow
                     can = [t for t in higher if not stages[t]['requirements'] or any(
                         holds(b, qid, s) is not False for b in stages[t]['requirements'])]
+                    if mine is not None:
+                        # (nor another wording of this entry: above); with only those above, this is where it ends
+                        higher = [t for t in higher if not (_said_alike(stages[t], qid) or {None}) <= mine]
+                        can = [t for t in can if t in higher]
+                        if not higher:
+                            st['end'] = True
+                            continue
                     if delivered:
                         # (nor, done with, their death: above)
                         can = [t for t in can if not _turning_on(stages[t], contacts)]
