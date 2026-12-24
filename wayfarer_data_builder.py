@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.2'
+VERSION = '0.7.3'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1453,6 +1453,7 @@ def build(world):
         if keep:
             q['tally'] = keep
     link_stages(quests)
+    link_sex_siblings(quests)
     drop_harder_ways(quests)  # (after: only what is shown, not what can follow)
     for q in quests.values():
         q.pop('given', None)
@@ -1666,6 +1667,65 @@ def _counter_only(stage, qid):
 
 def _req_key(r):
     return tuple(sorted((k, json.dumps(v, sort_keys=True)) for k, v in r.items()))
+
+
+def link_sex_siblings(quests):
+    """Stages one line writes for a woman and another, alike but for the sex, writes for a man (Nileno Dorvayn's orders:
+    10 for a man, 11 for a woman; Mistress Dratha's answer: 10, plead, for a man, 50, her vote, for a woman) are two ways
+    to the same point, not one after the other: what leads to one leads to the other, neither follows the other, and
+    what follows one follows the other too (not what only the other sex gets). Linked as a chain, a woman given Nileno's
+    orders had no step on: the way to 10 is a man's."""
+    def sexed(st):
+        out = {}
+        for blk in st.get('requirements') or []:
+            sx = [r.get('value') for r in blk if r.get('type') == 'SEX']
+            if sx:
+                rest = frozenset(_req_key(r) for r in blk if r.get('type') not in ('SEX', 'DISP'))
+                out.setdefault(rest, set()).add(float(sx[0]))
+        return out
+
+    def sex_of(st):
+        # (the sex a stage is only for: every way into it for the one sex)
+        found = set()
+        for blk in st.get('requirements') or []:
+            sx = [float(r.get('value')) for r in blk if r.get('type') == 'SEX']
+            if not sx:
+                return None
+            found.add(sx[0])
+        return found.pop() if len(found) == 1 else None
+
+    for q in quests.values():
+        stages = q['stages']
+        ways = {s: sexed(st) for s, st in stages.items()}
+        sexes = {s: sex_of(st) for s, st in stages.items()}
+        pairs = []
+        for a, wa in sorted(ways.items()):
+            for b, wb in sorted(ways.items()):
+                # (the same line but for the sex: one stage for each)
+                if a < b and sexes[a] != sexes[b] and any(
+                        k in wb and len(wa[k] | wb[k]) == 2 and wa[k] != wb[k] for k in wa):
+                    pairs.append((a, b))
+
+        def fits(s, t):
+            return t > s and (sexes[s] is None or sexes[t] is None or sexes[s] == sexes[t])
+        for a, b in pairs:
+            sa, sb = stages[a], stages[b]
+            after = (set(sa.get('next') or []) | set(sb.get('next') or [])) - {a, b}
+            for s, st in stages.items():
+                nxt = set(st.get('next') or [])
+                if s not in (a, b) and (a in nxt or b in nxt):
+                    st['next'] = sorted(nxt | {t for t in (a, b) if fits(s, t)})
+            for me, s in ((sa, a), (sb, b)):
+                nxt = (set(me.get('next') or []) - {a, b}) | {t for t in after if fits(s, t)}
+                if nxt:
+                    me['next'] = sorted(nxt)
+                else:
+                    me.pop('next', None)
+                if me.get('nextIndex') in (a, b) or (me.get('nextIndex') is not None and not nxt):
+                    if nxt:
+                        me['nextIndex'] = min(nxt)
+                    else:
+                        me.pop('nextIndex', None)
 
 
 def drop_harder_ways(quests):
