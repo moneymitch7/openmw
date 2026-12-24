@@ -1745,6 +1745,8 @@ SAID_ALIKE = True
 
 
 def _cannot_follow(q, s, t, qid):
+    if s > 0 and not q['stages'][s]['requirements']:
+        return False  # (a stage nothing is known to write: left as it was)
     return (s, t) in q.get('_blocked', ()) or (SAID_ALIKE and _said_alike(q['stages'][s], q['stages'][t], qid))
 
 
