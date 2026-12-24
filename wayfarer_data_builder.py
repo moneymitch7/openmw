@@ -11,6 +11,7 @@ Usage: wayfarer_data_builder [--config openmw.cfg] [--out folder]
 
 import argparse
 import codecs
+import difflib
 import json
 import os
 import re
@@ -1235,6 +1236,8 @@ def build(world):
             if idx is None:
                 continue
             st = stages.setdefault(idx, {'requirements': []})
+            if info.get('text'):
+                st['_text'] = info['text']  # (for _said_alike; not written out)
             if info.get('finished'):
                 st['finished'] = True
             if info.get('named') and info.get('text'):
@@ -1353,6 +1356,8 @@ def build(world):
     link_stages(quests)
     for q in quests.values():
         q.pop('given', None)
+        for st in q['stages'].values():
+            st.pop('_text', None)
         for st in q['stages'].values():
             for block in st['requirements']:
                 for r in block:
@@ -1596,18 +1601,25 @@ def _met_in_passing(stage):
         for blk in reqs)
 
 
-def _said_alike(stage, qid):
-    """The conversations (who, topic, answer) that set a stage, when nothing else does and none of them waits on this
-    quest's progress: Aryon's agreement to name you Telvanni Hortator writes one of three near-identical entries (50,
-    and 55 and 60 that mods added), from the same answer."""
-    out = set()
-    for blk in stage.get('requirements') or []:
-        acts = [r for r in blk if r.get('type') == 'ACT']
-        if not acts or any(r.get('type') == 'JX' and r.get('variable') == qid for r in blk) \
-                or any(r.get('type') in ('SCR', 'DX', 'IX', 'PUT', 'CNT', 'PCL', 'DIS') for r in blk):
-            return None
-        out |= {(r.get('object'), r.get('variable'), r.get('choice')) for r in acts}
-    return out or None
+def _said_alike(a, b, qid):
+    """Whether stage b is another wording of stage a's entry, set by the same conversation: Aryon's agreement to name
+    you Telvanni Hortator writes one of three near-identical entries (50, and 55 and 60 that mods added), so none of
+    them follows another. (Not a second try that goes better: Baladas declines (30), then agrees (50), on the same
+    question; those entries read differently.)"""
+    ta, tb = a.get('_text') or '', b.get('_text') or ''
+    if len(ta) < 40 or len(tb) < 40 or difflib.SequenceMatcher(None, ta, tb).ratio() < 0.9:
+        return False
+
+    def ways(st):
+        out = set()
+        for blk in st.get('requirements') or []:
+            acts = [r for r in blk if r.get('type') == 'ACT']
+            if not acts or any(r.get('type') == 'JX' and r.get('variable') == qid for r in blk):
+                return None
+            out |= {(r.get('object'), r.get('variable'), r.get('choice')) for r in acts}
+        return out or None
+    wa, wb = ways(a), ways(b)
+    return wa is not None and wb is not None and wb <= wa
 
 
 def _named_talk(stage):
@@ -1634,14 +1646,13 @@ def link_stages(quests):
             # Done with, as far as the ending of another quest of the same name is concerned (Yngling Half-Troll's
             # vote, which Crassius Curio counts once it's at 50): killing them now isn't the step after; this part
             # waits on that ending
-            mine = _said_alike(st, qid)
             delivered = s > 0 and any((op == 51 and s >= v) or (op == 48 and s == v) for op, v in marks.get(qid, ()))
             for t in idxs:
                 if t <= s:
                     continue
                 if delivered and _turning_on(q['stages'][t], contacts):
                     continue
-                if mine is not None and (_said_alike(q['stages'][t], qid) or {None}) <= mine:
+                if _said_alike(st, q['stages'][t], qid):
                     continue  # another wording of the entry this stage is (see _said_alike)
                 # (the stages its questions are asked at, which an answer takes from them, only say an answer can
                 # follow here: what else follows is worked out as before, and these are added after)
@@ -1817,9 +1828,9 @@ def link_stages(quests):
                     # ("Castle Karstaag", once the bear hunt is done), not 20, which can't follow
                     can = [t for t in higher if not stages[t]['requirements'] or any(
                         holds(b, qid, s) is not False for b in stages[t]['requirements'])]
-                    if mine is not None:
+                    if any(_said_alike(st, stages[t], qid) for t in higher):
                         # (nor another wording of this entry: above); with only those above, this is where it ends
-                        higher = [t for t in higher if not (_said_alike(stages[t], qid) or {None}) <= mine]
+                        higher = [t for t in higher if not _said_alike(st, stages[t], qid)]
                         can = [t for t in can if t in higher]
                         if not higher:
                             st['end'] = True
