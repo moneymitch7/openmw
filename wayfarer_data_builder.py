@@ -924,7 +924,28 @@ def info_requirements(world, dial, info):
                 if floor:
                     act['floor'] = floor
                 reqs.extend(r for r in got if not r.get('inherited'))
+                # (and the disposition the question needs, when it needs more than the answer: Mistress Dratha only
+                # lets a man plead at 80)
+                need = _askers_disposition(dial, info)
+                own = max([r['value'] for r in reqs if r.get('type') == 'DISP'] or [0.0])
+                if info.get('actor') and need > own:
+                    reqs[:] = [r for r in reqs if r.get('type') != 'DISP']
+                    reqs.append({'type': 'DISP', 'operator': 51, 'value': float(need), 'variable': info['actor']})
     return reqs
+
+
+def _askers_disposition(dial, info, depth=0):
+    """The least disposition any of the questions leading to an answer needs (each the most of its own and its own
+    questions'), 0 when one needs none."""
+    choice_paths(dial)
+    askers = [dial['infos'][i] for i in dial['_askers'].get(info.get('id')) or [] if i in dial['infos']]
+    if not askers or depth > 8:
+        return 0
+    best = None
+    for a in askers:
+        n = max(a.get('index') or 0, _askers_disposition(dial, a, depth + 1) if _choice_of(a) is not None else 0)
+        best = n if best is None else min(best, n)
+    return best or 0
 
 
 def _closes_topic(dial, info):
