@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.0'
+VERSION = '0.7.1'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1286,6 +1286,8 @@ def build(world):
     talk_set = {m.group(1).lower() for d in world.dials.values() for info in d['infos'].values()
                 for m in TALK_SET_RE.finditer(info.get('result') or '')}
 
+    blocked = _said_already(world)
+
     # dialogue
     for did, d in world.dials.items():
         if d['type'] == 4:
@@ -1294,8 +1296,12 @@ def build(world):
             if not info.get('result'):
                 continue
             note_given(quests, info['result'])
+            once = world._asked_once.get(info.get('id'))
             for quest, stage in result_stages(info['result']):
                 reqs = []
+                if once and once[0] != quest:
+                    reqs.append({'type': 'JX', 'operator': 52, 'value': float(once[1]), 'variable': once[0],
+                                 'object': 'player'})
                 for r in info_requirements(world, d, info):
                     if r['type'] == 'VAR':
                         cnt = not r.get('owner') and counter_requirement(r['variable'], r['operator'], r['value'])
@@ -1353,7 +1359,7 @@ def build(world):
         if st is not None and (not st['requirements'] or (qid, float(idx)) not in wanted):
             del quests[qid]['stages'][idx]
 
-    for qid, pairs in _said_already(world).items():
+    for qid, pairs in blocked.items():
         if qid in quests:
             quests[qid]['_blocked'] = pairs
     ACTOR_NAMES.clear()
@@ -1738,6 +1744,52 @@ def _said_already(world):
             if a and a < b and not any((quest, a) in set(result_stages(info.get('result'))) or said(d, info, quest, a)
                                        for d, info in lines):  # (the same line writing both: one after the other)
                 out.setdefault(quest, set()).add((a, b))
+
+    # Answers only given in the conversation that writes another quest's stage: the question is asked as that stage is
+    # written, and can't be asked again once it has been. Tamriel Rebuilt's "Continue" after Aryon's vote (B7_AryonHort
+    # 50 or 55) is the only way to his word on the mainland councilors (TR_B7_AryonHort); once he has voted he only
+    # says so. {info id: (quest, stage)}: the answer needs that quest still below that stage.
+    world._asked_once = {}
+    for d in world.dials.values():
+        if d['type'] == 4:
+            continue
+        for info in d['infos'].values():
+            if _choice_of(info) is None or not info.get('result'):
+                continue
+            own = {q for q, _ in result_stages(info['result'])}
+            if not own:
+                continue
+            choice_paths(d)
+            roots, todo, seen = [], [info], set()
+            while todo:
+                x = todo.pop()
+                if id(x) in seen:
+                    continue
+                seen.add(id(x))
+                askers = [d['infos'][i] for i in d['_askers'].get(x['id']) or [] if i in d['infos']]
+                if x is not info and _choice_of(x) is None:
+                    roots.append(x)
+                elif askers and len(seen) < 32:
+                    todo.extend(askers)
+                else:
+                    roots = None
+                    break
+            if not roots:
+                continue
+            marks = set()
+            for r in roots:
+                ws = [(q, st) for q, st in result_stages(r.get('result')) if q not in own and st > 0]
+                if not ws:
+                    marks = None
+                    break
+                marks |= set(ws)
+            quests_marked = {q for q, _ in marks or ()}
+            if len(quests_marked) != 1:
+                continue
+            quest = quests_marked.pop()
+            low = min(st for _, st in marks)
+            if not any(said(d, r, quest, st) for r in roots for q, st in marks if q == quest):
+                world._asked_once[info['id']] = (quest, low)
     return out
 
 
