@@ -73,8 +73,8 @@ counts as heard. Older Wayfarer's Journal versions ignore it.
 
 From 0.7.0, a stage isn't followed by one the conversation can no longer reach: once the journal is there, the
 speaker says something else instead (Bedraflod's "I gave already" after his 5 gold; Aryon's "I have given you my own
-vote", so Telvanni Hortator ends at his vote instead of showing no step), or the line needs an earlier stage. Near-
-identical entries written the same way (Aryon's three wordings of his vote) don't follow one another either.
+vote", so Telvanni Hortator ends at his vote instead of showing no step), or the line needs an earlier stage.
+Near-identical entries written the same way (Aryon's three wordings of his vote) don't follow one another either.
 Odirniran now goes to Milyn Faram, then Remasa Othril, without the refuse and kill-your-ally routes; Crassius Curio's
 vote ends his part; and a way to a step that also needs someone dead is dropped beside the same way without the
 death.
