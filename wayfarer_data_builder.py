@@ -1655,12 +1655,19 @@ def _said_already(world):
         for m in JOURNAL_RE.finditer(text):
             setters[(pick(m.group(1), m.group(2)).lower(), int(m.group(3)))] = None
 
+    mentions = {}  # (dial id, quest) -> the lines of the topic, in order, with a condition on the quest
+
     def blocks(d, info, quest, a):
-        own = None
-        for iid in d['order']:
-            other = d['infos'].get(iid)
-            if other is None:
-                continue
+        key = (id(d), quest)
+        if key not in mentions:
+            mentions[key] = [d['infos'][i] for i in d['order'] if i in d['infos'] and any(
+                c['kind'] == '4' and c['name'].lower() == quest for c in d['infos'][i]['conds'])]
+            pos = {i: n for n, i in enumerate(d['order'])}
+            d.setdefault('_pos', pos)
+        before = d['_pos'].get(info['id'], -1)
+        for other in mentions[key]:
+            if d['_pos'].get(other['id'], 1 << 30) >= before:
+                break
             if other is info:
                 return False
             if other.get('result') and quest in {q for q, _ in result_stages(other['result'])}:
@@ -1687,7 +1694,16 @@ def _said_already(world):
                 return True
         return False
 
+    memo = {}
+
     def said(d, info, quest, a, depth=0):
+        key = (id(info), quest, a)
+        if key not in memo:
+            memo[key] = True  # (while working it out: a question that leads back to itself)
+            memo[key] = _said(d, info, quest, a, depth)
+        return memo[key]
+
+    def _said(d, info, quest, a, depth):
         # whether the line can still be said with the journal at a: what it needs of the quest holds, nothing before
         # it says something else instead, and, given as an answer, a line that asks the question can be said too
         for c in info['conds']:
