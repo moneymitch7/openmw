@@ -1713,6 +1713,8 @@ def _said_already(world):
     def _said(d, info, quest, a, depth):
         # whether the line can still be said with the journal at a: what it needs of the quest holds, nothing before
         # it says something else instead, and, given as an answer, a line that asks the question can be said too
+        if depth and (quest, a) in set(result_stages(info.get('result'))):
+            return True  # (a question asked as it writes a: the answer comes with the journal at a)
         for c in info['conds']:
             if c['kind'] == '4' and c['name'].lower() == quest and _past(a, c):
                 return False
