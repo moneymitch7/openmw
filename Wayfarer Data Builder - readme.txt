@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.1
+Wayfarer Data Builder 0.7.2
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,14 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.7.2, a way to a stage also says the disposition the one to talk to must have towards you (Master Neloth gives
+his vote for Hortator at 70; a question's own counts when it needs more than the answer: Mistress Dratha lets a man
+plead at 80), the player's sex it is for, and the rank in a faction it needs. And a global that counts how much of a
+goal is done, item by item, is written out with its items: a script that sets it to 0 and adds one for each (Tamriel
+Rebuilt's count of the Telvanni votes: each councilor who voted for you, or is dead; Archmagister Gothren only dead),
+or answers that add one as they write a quest's stage (the tribes that have named you Nerevarine, any four of six).
+Wayfarer's Journal 0.9.14 shows those as the goal's parts, with how many are done; older versions ignore them.
 
 From 0.7.1, an answer given only in the conversation that writes another quest's stage, from a question that can't be
 asked again once it has, needs that quest still below that stage: Tamriel Rebuilt's "Continue" after Aryon's vote is
