@@ -937,15 +937,21 @@ def info_requirements(world, dial, info):
 def _askers_disposition(dial, info, depth=0):
     """The least disposition any of the questions leading to an answer needs (each the most of its own and its own
     questions'), 0 when one needs none."""
+    memo = dial.setdefault('_askdisp', {})
+    key = info.get('id')
+    if key in memo:
+        return memo[key]
+    memo[key] = 0  # (while working it out: a question that leads back to itself)
     choice_paths(dial)
-    askers = [dial['infos'][i] for i in dial['_askers'].get(info.get('id')) or [] if i in dial['infos']]
+    askers = [dial['infos'][i] for i in dial['_askers'].get(key) or [] if i in dial['infos']]
     if not askers or depth > 8:
         return 0
     best = None
     for a in askers:
         n = max(a.get('index') or 0, _askers_disposition(dial, a, depth + 1) if _choice_of(a) is not None else 0)
         best = n if best is None else min(best, n)
-    return best or 0
+    memo[key] = best or 0
+    return memo[key]
 
 
 def _closes_topic(dial, info):
