@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.0
+Wayfarer Data Builder 0.7.1
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,11 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.7.1, an answer given only in the conversation that writes another quest's stage, from a question that can't be
+asked again once it has, needs that quest still below that stage: Tamriel Rebuilt's "Continue" after Aryon's vote is
+the only way to his word on the mainland councilors, so once he has voted, "Ask Aryon about Telvanni Hortator" is no
+longer shown beside the councilors still to ask (he only says he has given his vote).
 
 From 0.7.0, a stage isn't followed by one the conversation can no longer reach: once the journal is there, the
 speaker says something else instead (Bedraflod's "I gave already" after his 5 gold; Aryon's "I have given you my own
