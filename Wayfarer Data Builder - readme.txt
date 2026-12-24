@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.2
+Wayfarer Data Builder 0.7.3
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,11 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.7.3, two stages one conversation writes, one for a woman and one for a man, are two ways to the same point:
+what leads to one leads to both, neither follows the other, and what follows one follows both. Nileno Dorvayn's
+orders (House Hlaalu: Disguise) and Anarelle's amulet were linked one after the other, so the journal had no step on
+for one sex.
 
 From 0.7.2, a way to a stage also says the disposition the one to talk to must have towards you (Master Neloth gives
 his vote for Hortator at 70; a question's own counts when it needs more than the answer: Mistress Dratha lets a man
