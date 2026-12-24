@@ -1454,8 +1454,8 @@ def build(world):
             q['tally'] = keep
     link_stages(quests)
     link_sex_siblings(quests)
-    drop_harder_ways(quests)
-    mark_failures(quests)  # (after: only what is shown, not what can follow)
+    drop_harder_ways(quests)  # (after: only what is shown, not what can follow)
+    mark_failures(quests)
     for q in quests.values():
         q.pop('given', None)
         q.pop('_blocked', None)
