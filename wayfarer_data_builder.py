@@ -1387,10 +1387,41 @@ def build(world):
     ACTOR_NAMES.clear()
     ACTOR_NAMES.update({oid: o['name'] for oid, o in world.objects.items() if o.get('name')})
     for q in quests.values():
-        used = {r['variable'] for st in q['stages'].values() for blk in st['requirements'] for r in blk
-                if r.get('type') == 'TALLY'}
-        if used:
-            q['tally'] = {g: tallies[g] for g in sorted(used)}
+        needs = {}
+        for st in q['stages'].values():
+            for blk in st['requirements']:
+                for r in blk:
+                    if r.get('type') == 'TALLY':
+                        n = int(r['value']) + (1 if r['operator'] == 50 else 0) if r['operator'] in (50, 51) else None
+                        needs.setdefault(r['variable'], set()).add(n)
+        keep = {}
+        for g, ns in needs.items():
+            items = tallies.get(g) or []
+            # (only a count the journal can follow: at most as many needed as there are items, so each item is one
+            # of them; a count added to several times along one quest isn't)
+            if None in ns or len(items) < 2 or max(ns) > len(items):
+                for st in q['stages'].values():
+                    for blk in st['requirements']:
+                        for r in blk:
+                            if r.get('type') == 'TALLY' and r['variable'] == g:
+                                r['type'] = 'GV'
+                continue
+            out = []
+            for it in items:
+                it = dict(it)
+                if 'q' in it or 'k' not in it:
+                    # the quest the item's steps come from: one of the goal's own name (Master Neloth's vote, not
+                    # Morrowind Extended Cut's quest that also gives it), else the first the item needs
+                    cands = [c[1] for alt in it['a'] for c in alt if c[0] == 'J' and c[2] in (50, 51)]
+                    own = [c for c in cands if c in quests and quests[c].get('name') and
+                           quests[c].get('name') == q.get('name')]
+                    it['q'] = own[0] if own else (cands[0] if cands else None)
+                    if it['q'] is None:
+                        it.pop('q')
+                out.append(it)
+            keep[g] = out
+        if keep:
+            q['tally'] = keep
     link_stages(quests)
     drop_harder_ways(quests)  # (after: only what is shown, not what can follow)
     for q in quests.values():
