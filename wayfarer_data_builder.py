@@ -1353,12 +1353,16 @@ def build(world):
         if st is not None and (not st['requirements'] or (qid, float(idx)) not in wanted):
             del quests[qid]['stages'][idx]
 
+    for qid, pairs in _said_already(world).items():
+        if qid in quests:
+            quests[qid]['_blocked'] = pairs
     ACTOR_NAMES.clear()
     ACTOR_NAMES.update({oid: o['name'] for oid, o in world.objects.items() if o.get('name')})
     link_stages(quests)
     drop_harder_ways(quests)  # (after: only what is shown, not what can follow)
     for q in quests.values():
         q.pop('given', None)
+        q.pop('_blocked', None)
         for st in q['stages'].values():
             st.pop('_text', None)
         for st in q['stages'].values():
@@ -1627,6 +1631,83 @@ def _said_alike(a, b, qid):
     return wa is not None and wb is not None and wb <= wa
 
 
+FILTERS = ('actor', 'faction', 'class', 'race', 'cell', 'pcfaction')
+
+
+def _cond_key(c):
+    return c['kind'], c['func'], c['op'], c['name'].lower(), float(c.get('value', 0))
+
+
+def _said_already(world):
+    """For each quest, the pairs (a, b) where stage b can't follow stage a: every reply that writes b has, before it in
+    its topic, a line of the same speaker that says something else once the journal is at a, needing nothing b's
+    reply doesn't. Bedraflod, having given 5 gold (10), only says "I gave already", never the 10 gold of 20; Aryon,
+    having given his vote (50), says so, rather than any of the other wordings of the vote mods add (55, 60)."""
+    setters = {}  # (quest, stage) -> [(dial, info)], or None when a script sets it too
+    for d in world.dials.values():
+        if d['type'] == 4:
+            continue
+        for info in d['infos'].values():
+            for quest, stage in result_stages(info.get('result')):
+                if setters.get((quest, stage), []) is not None:
+                    setters.setdefault((quest, stage), []).append((d, info))
+    for text in world.scripts.values():
+        for m in JOURNAL_RE.finditer(text):
+            setters[(pick(m.group(1), m.group(2)).lower(), int(m.group(3)))] = None
+
+    def blocks(d, info, quest, a):
+        own = None
+        for iid in d['order']:
+            other = d['infos'].get(iid)
+            if other is None:
+                continue
+            if other is info:
+                return False
+            if other.get('result') and quest in {q for q, _ in result_stages(other['result'])}:
+                continue
+            if any(other.get(f) is not None and other.get(f) != info.get(f) for f in FILTERS):
+                continue
+            if any(other.get(f, -1) not in (-1, info.get(f, -1)) for f in ('rank', 'gender', 'pcrank')):
+                continue
+            if d['type'] != 4 and (other.get('index') or 0) > (info.get('index') or 0):
+                continue
+            mine = {_cond_key(c) for c in info['conds']}
+            own = False
+            ok = True
+            for c in other['conds']:
+                if c['kind'] == '4' and c['name'].lower() == quest:
+                    if not _compare(float(a), ord(c.get('op') or '0'), float(c.get('value', 0))):
+                        ok = False
+                        break
+                    own = True
+                elif _cond_key(c) not in mine:
+                    ok = False
+                    break
+            if ok and own:
+                return True
+        return False
+
+    out = {}
+    for (quest, b), lines in setters.items():
+        if not lines:
+            continue
+        q = world.dials.get(quest)
+        if q is None or q['type'] != 4:
+            continue
+        stages = {i.get('index') for i in q['infos'].values() if i.get('index')}
+        for a in stages:
+            if a and a < b and all(blocks(d, info, quest, a) for d, info in lines):
+                out.setdefault(quest, set()).add((a, b))
+    return out
+
+
+SAID_ALIKE = True
+
+
+def _cannot_follow(q, s, t, qid):
+    return (s, t) in q.get('_blocked', ()) or (SAID_ALIKE and _said_alike(q['stages'][s], q['stages'][t], qid))
+
+
 def _named_talk(stage):
     return any(r.get('type') == 'ACT' and r.get('object') for blk in stage.get('requirements') or [] for r in blk)
 
@@ -1657,8 +1738,8 @@ def link_stages(quests):
                     continue
                 if delivered and _turning_on(q['stages'][t], contacts):
                     continue
-                if _said_alike(st, q['stages'][t], qid):
-                    continue  # another wording of the entry this stage is (see _said_alike)
+                if _cannot_follow(q, s, t, qid):
+                    continue  # (see _said_already, _said_alike)
                 # (the stages its questions are asked at, which an answer takes from them, only say an answer can
                 # follow here: what else follows is worked out as before, and these are added after)
                 oks = [holds(block, qid, s) for block in stages[t]['requirements']]
@@ -1840,9 +1921,9 @@ def link_stages(quests):
                     # ("Castle Karstaag", once the bear hunt is done), not 20, which can't follow
                     can = [t for t in higher if not stages[t]['requirements'] or any(
                         holds(b, qid, s) is not False for b in stages[t]['requirements'])]
-                    if any(_said_alike(st, stages[t], qid) for t in higher):
-                        # (nor another wording of this entry: above); with only those above, this is where it ends
-                        higher = [t for t in higher if not _said_alike(st, stages[t], qid)]
+                    if any(_cannot_follow(q, s, t, qid) for t in higher):
+                        # (nor what can't follow it: above); with only those above, this is where it ends
+                        higher = [t for t in higher if not _cannot_follow(q, s, t, qid)]
                         can = [t for t in can if t in higher]
                         if not higher:
                             st['end'] = True
