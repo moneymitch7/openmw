@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.6.9
+Wayfarer Data Builder 0.7.0
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,14 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.7.0, a stage isn't followed by one the conversation can no longer reach: once the journal is there, the
+speaker says something else instead (Bedraflod's "I gave already" after his 5 gold; Aryon's "I have given you my own
+vote", so Telvanni Hortator ends at his vote instead of showing no step), or the line needs an earlier stage. Near-
+identical entries written the same way (Aryon's three wordings of his vote) don't follow one another either.
+Odirniran now goes to Milyn Faram, then Remasa Othril, without the refuse and kill-your-ally routes; Crassius Curio's
+vote ends his part; and a way to a step that also needs someone dead is dropped beside the same way without the
+death.
 
 From 0.6.8, once a part of a quest made of parts has given what its ending needs (Yngling Half-Troll's vote for
 Hlaalu Hortator, bought), killing that person is no longer shown as the step after: the part waits on the ending
