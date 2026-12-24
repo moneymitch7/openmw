@@ -1821,7 +1821,7 @@ def find_tallies(world):
     out = {}
     for g in set(by_script) | set(by_talk):
         lists = [t for t in (_tally_script(x, g) for x in dict.fromkeys(by_script.get(g, []))) if t]
-        if len(lists) == 1 and g not in by_talk and len(by_script[g]) == 1:
+        if len(lists) == 1 and g not in by_talk and len(dict.fromkeys(by_script[g])) == 1:
             items = []
             for alts in lists[0]:
                 quests = [c[1] for alt in alts for c in alt if c[0] == 'J' and c[2] in (50, 51)]
