@@ -882,6 +882,9 @@ def info_requirements(world, dial, info):
         # only for a member of a faction (Hlaren Ramoran names a Redoran his Hortator outright; an outsider is told he
         # needs Athyn Sarethi's word first): a route of its own, not the way on for everyone
         reqs.append({'type': 'PFX', 'operator': 48, 'variable': pcf})
+        if info.get('pcrank', -1) >= 0:
+            # and only from a rank on (the Archmagister of House Telvanni is Hortator without the votes)
+            reqs.append({'type': 'PRANK', 'operator': 51, 'value': float(info['pcrank']), 'variable': pcf})
     act = None
     if info.get('actor'):
         act = {'type': 'ACT', 'operator': 48, 'variable': topic, 'object': info['actor']}
