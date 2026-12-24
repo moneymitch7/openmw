@@ -1687,7 +1687,8 @@ def _said_alike(a, b, qid):
             if not any(r.get('type') == 'ACT' for r in blk) or any(
                     r.get('type') == 'JX' and r.get('variable') == qid for r in blk):
                 return None
-            out.add(frozenset(_req_key(r) for r in blk))
+            # (not who it's said to: the same entry for a man and for a woman is still the same entry)
+            out.add(frozenset(_req_key(r) for r in blk if r.get('type') not in ('DISP', 'SEX')))
         return out or None
     # (every way into b is a way into a, conditions and all: Mistress Eldale's refusal (30) and her yes (50) read
     # almost alike, but the yes waits on more)
