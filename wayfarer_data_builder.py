@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.3'
+VERSION = '0.7.4'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1454,7 +1454,8 @@ def build(world):
             q['tally'] = keep
     link_stages(quests)
     link_sex_siblings(quests)
-    drop_harder_ways(quests)  # (after: only what is shown, not what can follow)
+    drop_harder_ways(quests)
+    mark_failures(quests)  # (after: only what is shown, not what can follow)
     for q in quests.values():
         q.pop('given', None)
         q.pop('_blocked', None)
@@ -1667,6 +1668,47 @@ def _counter_only(stage, qid):
 
 def _req_key(r):
     return tuple(sorted((k, json.dumps(v, sort_keys=True)) for k, v in r.items()))
+
+
+# How a journal entry reads when the quest has gone wrong (mark_failures): someone angry or let down, no reward, you
+# expelled or refused further work. Said with thanks or a reward, it's a mixed ending, not a failure.
+FAIL_WORDS = re.compile(
+    r"\b(fail\w*|upset|angr\w*|anger\w*|furious|disappoint\w*|displeas\w*|disillusion\w*|not (?:be )?(?:very |too )?"
+    r"(?:pleased|happy)|(?:wasn't|was not) (?:very |too )?(?:pleased|happy)|unhappy|frustrat\w*|outraged|horrified|"
+    r"regrets?|shame|expelled|no (?:more|further) (?:tasks|duties|orders|work|dealings)|refus\w+|cannot|can no longer|"
+    r"can't|won't be able|will not be able|not be able|never|lost|too late|unable|unfortunately|no reward|"
+    r"paid me nothing|attacked me|swore vengeance|mistake|wrong|blamed|denounce|grief|saddened|sad that|"
+    r"should not have|shouldn't have|before (?:I|he|she) could|without hearing|in my care|died on|"
+    r"allowed someone to die|will no longer|mourn)\b", re.I)
+THANKS_WORDS = re.compile(r"\b(thank\w*|reward\w*|paid me|grateful|gratitude|pleased|glad|congratulat\w*|praised|"
+                          r"consoled|bounty)\b", re.I)
+NO_THANKS = re.compile(r"(no reward|not reward|without (?:a|any) reward|nothing|didn't (?:give|pay)|did not (?:give|pay)|"
+                       r"refus\w+ to (?:reward|compensate|pay)|denied any gratitude|not pleased|wasn't pleased|"
+                       r"was not pleased|far from pleased)", re.I)
+
+
+def _death_way(blk):
+    for r in blk:
+        if r.get('type') == 'DX':
+            op, v = r.get('operator'), float(r.get('value') or 0)
+            if (op == 50 and v >= 0) or (op == 51 and v >= 1) or (op == 48 and v >= 1):
+                return True
+    return False
+
+
+def mark_failures(quests):
+    """An ending a death leads to, whose entry reads as the quest gone wrong, is a failure (failed): "Calaniel was
+    deeply upset that I killed a citizen of Dagon Fel", "Hrundi was furious that Sondaale of Shimmerene died while in my
+    care". Wayfarer's Journal 0.9.17 doesn't offer the killing as a step, and marks a quest that ended so as failed. Goes
+    by the entry's wording (English): a death the quest wants ("thanked me for killing the traitor") isn't one, nor an
+    ending with both ("displeased, but grateful")."""
+    for q in quests.values():
+        for st in q['stages'].values():
+            text = st.get('_text') or ''
+            if not st.get('finished') or not any(_death_way(blk) for blk in st['requirements']):
+                continue
+            if FAIL_WORDS.search(text) and not (THANKS_WORDS.search(text) and not NO_THANKS.search(text)):
+                st['failed'] = True
 
 
 def link_sex_siblings(quests):
@@ -3173,6 +3215,8 @@ def write_output(world, quests, out_dir, files):
                 s['finished'] = True
             if st.get('end'):
                 s['end'] = True  # an outcome nothing follows, though the quest isn't marked finished
+            if st.get('failed'):
+                s['failed'] = True  # (0.7.4: the quest gone wrong; see mark_failures)
             e[str(idx)] = s
         if q.get('tally'):
             e['tally'] = q['tally']  # (Wayfarer Data Builder 0.7.2: what a counted goal is made of; see find_tallies)
