@@ -1687,6 +1687,21 @@ def _said_already(world):
                 return True
         return False
 
+    def said(d, info, quest, a, depth=0):
+        # whether the line can still be said with the journal at a: what it needs of the quest holds, nothing before
+        # it says something else instead, and, given as an answer, a line that asks the question can be said too
+        for c in info['conds']:
+            if c['kind'] == '4' and c['name'].lower() == quest and not _compare(
+                    float(a), ord(c.get('op') or '0'), float(c.get('value', 0))):
+                return False
+        if blocks(d, info, quest, a):
+            return False
+        if _choice_of(info) is None or depth > 8:
+            return True
+        choice_paths(d)
+        askers = [d['infos'][i] for i in d['_askers'].get(info['id']) or [] if i in d['infos']]
+        return not askers or any(said(d, x, quest, a, depth + 1) for x in askers)
+
     out = {}
     for (quest, b), lines in setters.items():
         if not lines:
@@ -1696,7 +1711,7 @@ def _said_already(world):
             continue
         stages = {i.get('index') for i in q['infos'].values() if i.get('index')}
         for a in stages:
-            if a and a < b and all(blocks(d, info, quest, a) for d, info in lines):
+            if a and a < b and not any(said(d, info, quest, a) for d, info in lines):
                 out.setdefault(quest, set()).add((a, b))
     return out
 
