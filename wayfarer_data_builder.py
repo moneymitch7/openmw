@@ -1790,50 +1790,51 @@ def find_tallies(world):
     councilor who voted for you, or is dead), or the answers that add one as they write a quest's stage (Tamriel
     Rebuilt's count of the tribes that have named you Nerevarine). Each item: the quest its steps come from, and who
     counts dead if only a death does (Archmagister Gothren never votes for you)."""
-    out = {}
     wanted = set()
     for d in world.dials.values():
         for i in d['infos'].values():
             for c in i['conds']:
                 if c['kind'] == '2':
                     wanted.add(c['name'].lower())
-    for g in wanted:
-        lists = []
-        for text in world.scripts.values():
-            if g in text.lower():
-                t = _tally_script(text, g)
-                if t:
-                    lists.append(t)
-        inc = re.compile(r'set\s+' + re.escape(g) + r'\s+to\s+\(?\s*' + re.escape(g) + r'\s*\+\s*1', re.I)
-        by_quest = {}
-        talk_ok = True
-        for d in world.dials.values():
-            if d['type'] == 4:
-                continue
-            for i in d['infos'].values():
-                r = i.get('result') or ''
-                if not inc.search(r):
+    inc_any = re.compile(r'set\s+(\w+)\s+to\s+\(?\s*(\w+)\s*\+\s*1', re.I)
+    by_script, by_talk, talk_bad = {}, {}, set()
+    for text in world.scripts.values():
+        for m in inc_any.finditer(text):
+            g = m.group(1).lower()
+            if g == m.group(2).lower() and g in wanted:
+                by_script.setdefault(g, []).append(text)
+    for d in world.dials.values():
+        if d['type'] == 4:
+            continue
+        for i in d['infos'].values():
+            r = i.get('result') or ''
+            for m in inc_any.finditer(r):
+                g = m.group(1).lower()
+                if g != m.group(2).lower() or g not in wanted:
                     continue
                 ws = [(q, st) for q, st in result_stages(r) if st > 0]
                 if not ws:
-                    talk_ok = False
+                    talk_bad.add(g)
                     continue
                 q, st = ws[-1]
-                by_quest.setdefault(q, set()).add(st)
-        if lists and len(lists) == 1 and not by_quest:
+                by_talk.setdefault(g, {}).setdefault(q, set()).add(st)
+    out = {}
+    for g in set(by_script) | set(by_talk):
+        lists = [t for t in (_tally_script(x, g) for x in dict.fromkeys(by_script.get(g, []))) if t]
+        if len(lists) == 1 and g not in by_talk and len(by_script[g]) == 1:
             items = []
             for alts in lists[0]:
                 quests = [c[1] for alt in alts for c in alt if c[0] == 'J' and c[2] in (50, 51)]
                 kills = {c[1] for alt in alts for c in alt if c[0] == 'D' and c[2] in (50, 51)}
                 item = {'a': alts}
                 if quests:
-                    item['q'] = quests[-1]  # (the councilor's own: after "HT_BaladasAlly >= 100", "B7_BaladasHort")
+                    item['q'] = quests[-1]
                 if len(kills) == 1 and not quests:
                     item['k'] = next(iter(kills))
                 items.append(item)
             out[g] = items
-        elif by_quest and talk_ok and not lists:
-            out[g] = [{'q': q, 'a': [[['J', q, 51, st]] for st in sorted(sts)]} for q, sts in sorted(by_quest.items())]
+        elif g in by_talk and g not in by_script and g not in talk_bad:
+            out[g] = [{'q': q, 'a': [[['J', q, 51, st]] for st in sorted(sts)]} for q, sts in sorted(by_talk[g].items())]
     return out
 
 
