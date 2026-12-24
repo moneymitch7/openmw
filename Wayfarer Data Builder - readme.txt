@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.4
+Wayfarer Data Builder 0.7.5
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,10 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.7.5, the talk checks (wj_talks) keep each quest's data as one packed string, which Wayfarer's Journal 0.9.18
+unpacks only for the quests it looks at. As tables, the talk data of the quests in a journal took some 50 MB of the
+journal's memory. Older journals can't read it: use 0.9.18 or newer with it.
 
 From 0.7.4, an ending a death leads to, whose entry reads as the quest gone wrong (someone angry or let down, no
 reward, you expelled or refused further work), is marked failed: "Calaniel was deeply upset that I killed a citizen
