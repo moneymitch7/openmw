@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.4'
+VERSION = '0.7.5'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -2981,6 +2981,33 @@ def _lua(v):
     return '{' + ','.join(_lua(x) for x in v) + '}'
 
 
+def _packed(v):
+    """v in the journal's packed form (packed.lua): n<number>; s<length>:<bytes> t f { key value ... }, a list's keys
+    from 1. One string for each quest's talk data, unpacked in game only when that quest is looked at."""
+    if isinstance(v, bool):
+        return b't' if v else b'f'
+    if isinstance(v, (int, float)):
+        return b'n%d;' % int(v) if float(v).is_integer() else ('n%.17g;' % v).encode('ascii')
+    if isinstance(v, str):
+        raw = v.encode('utf-8')
+        return b's%d:' % len(raw) + raw
+    if isinstance(v, dict):
+        return b'{' + b''.join(_packed(k) + _packed(x) for k, x in v.items()) + b'}'
+    return b'{' + b''.join(_packed(i + 1) + _packed(x) for i, x in enumerate(v)) + b'}'
+
+
+def _lua_bytes(raw):
+    out = []
+    for b in raw:
+        if b in (34, 92):
+            out.append('\\' + chr(b))
+        elif 32 <= b < 127:
+            out.append(chr(b))
+        else:
+            out.append('\\%03d' % b)
+    return '"' + ''.join(out) + '"'
+
+
 def _talk_cond(text):
     p = text.split('|')
     if p[0] == 'F':
@@ -2994,7 +3021,8 @@ def _talk_cond(text):
 def write_talks(out_dir, talks):
     """The talk data as the journal reads it, a Lua file per bucket (wj_talks/b00.lua and on, in the output folder):
     read in game when a quest first needs it, without converting it into the save. 1-based, conditions as
-    {kind, id, op, value} with the quest data's ops (48 ==, 49 ~=, 50 >, 51 >=, 52 <, 53 <=)."""
+    {kind, id, op, value} with the quest data's ops (48 ==, 49 ~=, 50 >, 51 >=, 52 <, 53 <=). From 0.7.5 each quest's
+    data is one packed string (_packed), which Wayfarer's Journal 0.9.18 unpacks when it first looks at that quest."""
     folder = os.path.join(out_dir, 'wj_talks')
     os.makedirs(folder, exist_ok=True)
     buckets = [[] for _ in range(TALK_BUCKETS)]
@@ -3007,7 +3035,8 @@ def write_talks(out_dir, talks):
             'r': [{'n': r[0] + 1, 'to': r[1], **({'who': r[2]} if r[2] else {}), 't': r[3].lower(),
                    **({'tn': r[3]} if r[3] else {})} for r in d['r']],
         }
-        buckets[journal_bucket(q)].append(f'[{_lua(q)}]={_lua(e)}')
+        # (packed into a string: as tables the talk data of the quests in view took some 50 MB of the journal's memory)
+        buckets[journal_bucket(q)].append(f'[{_lua(q)}]={_lua_bytes(_packed(e))}')
     for i, entries in enumerate(buckets):
         with open(os.path.join(folder, f'b{i:02d}.lua'), 'w', encoding='ascii') as f:
             f.write('-- Wayfarer Data Builder ' + VERSION + ': talk checks for Wayfarer\'s Journal\nreturn {\n')
