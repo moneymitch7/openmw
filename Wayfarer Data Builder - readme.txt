@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.6
+Wayfarer Data Builder 0.7.7
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,10 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.7.7, everywhere a script or an answer moves someone to is kept (one entry per place), not only the first
+three. A companion is moved to dozens of places: Arvesa to 42, and the first three missed her quarters in Sehren, so
+the journal sent you to where she started out. Wayfarer's Journal 0.9.21 looks in all of them.
 
 From 0.7.6, a part of a counted goal that only a death counts for (Archmagister Gothren's seat) is tied to the quest
 of the goal's name where you speak with that person, so that quest's entries keep the goal's list in the journal.

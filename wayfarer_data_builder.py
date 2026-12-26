@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.6'
+VERSION = '0.7.7'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -2572,6 +2572,7 @@ def spawn_sources(world, ids):
 
 # Someone a script or an answer moves (PositionCell, Position): where they go. Caius Cosades's orders move Mehra Milo
 # from the Hall of Wisdom to a cell in the Ministry of Truth; the journal looks for her there as well.
+MAX_MOVED = 64  # the places someone is moved to that are kept (one each)
 MOVE_RE = re.compile(ID + r'\s*->\s*\b(positioncell|position)\b((?:\s*,?\s*(?:"[^"]*"|-?[\d\.]+))*)', re.I)
 
 
@@ -3323,17 +3324,25 @@ def write_output(world, quests, out_dir, files):
         if oid in placed:
             e['positions'] = placed[oid]
             if oid in moves and world.objects.get(oid, {}).get('type') in ('NPC_', 'CREA'):
-                # where a script or an answer moves them to, marked 'moved': the journal looks for them there too
+                # where a script or an answer moves them to, marked 'moved': the journal looks for them there too.
+                # Every place, one each (from 0.7.7): a companion is moved to dozens (Arvesa: 42, her quarters in
+                # Sehren after the cavern among the last), and the first three alone missed where she is.
                 ps = list(placed[oid][:6])
-                for cell, pos in moves[oid][:3]:
+                seen = set()
+                for cell, pos in moves[oid]:
+                    where = cell.lower() if cell else (int(pos[0] // 8192), int(pos[1] // 8192))
+                    if where in seen:
+                        continue
+                    seen.add(where)
                     p = {'pos': [round(v, 2) for v in pos], 'moved': True}
                     if cell:
                         p['name'] = cell
                     else:
                         p['grid'] = [int(pos[0] // 8192), int(pos[1] // 8192)]
-                    if p not in ps:
-                        ps.append(p)
-                e['positions'] = ps[:8]
+                    ps.append(p)
+                    if len(seen) >= MAX_MOVED:
+                        break
+                e['positions'] = ps
         elif oid in spawned:
             # placed nowhere: where whatever places it is (or the place the line names)
             ps = []
