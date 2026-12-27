@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.10'
+VERSION = '0.7.11'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1456,6 +1456,158 @@ def flag_steps(world, quests):
                     st['all'] = True
 
 
+START_RE = re.compile(r'\bstartscript\s*,?\s*' + ID, re.I)
+
+
+def _script_only(st):
+    return bool(st['requirements']) and all(
+        any(r.get('type') == 'SCR' for r in blk) for blk in st['requirements'])
+
+
+def started_scripts(world, quests):
+    """An answer that writes a stage and starts a script, which goes on to write a later stage of the same quest
+    only it writes: that stage comes next. Vedam Dren's "Let's begin" writes the Grand Council's 15 and starts
+    OR_Ves_GCChecker, which writes 20 once the Houses have settled; nothing linked 15 to 20, so the only step the
+    journal had there was 50, asking Galdal Omayn to begin the assault - The Bitter End's step, giving up the
+    Council (0.7.11). The nearest such stage, below the answer's own (then) only when none is above it."""
+    for d in world.dials.values():
+        if d['type'] == 4:
+            continue
+        for i in d['infos'].values():
+            res = i.get('result') or ''
+            if 'startscript' not in res.lower():
+                continue
+            mine = sorted(set(result_stages(res)))
+            for m in START_RE.finditer(res):
+                sid = pick(m.group(1), m.group(2)).lower()
+                text = world.scripts.get(sid)
+                if not text:
+                    continue
+                later = set(result_stages(text))
+                for qid, s in mine:
+                    q = quests.get(qid)
+                    st = q and q['stages'].get(s)
+                    if not st or st.get('finished') or st.get('end'):
+                        continue
+                    # (every way into it this script: not one another script also writes, with steps of its own -
+                    # Felsen Sethandus's escape, 60, which his own script writes too)
+                    ts = sorted(t for qq, t in later if qq == qid and t != s and t in q['stages']
+                                and _script_only(q['stages'][t]) and all(
+                                    any(r.get('type') == 'SCR' and r.get('script') == sid for r in blk)
+                                    for blk in q['stages'][t]['requirements']))
+                    up = [t for t in ts if t > s]
+                    if up:
+                        t = up[0]
+                        nxt = list(st.get('next') or [])
+                        if t not in nxt and st.get('nextIndex') != t:
+                            st['next'] = sorted(nxt + [t])
+                            ni = st.get('nextIndex')
+                            if ni is not None and (q['stages'].get(ni) or {}).get('finished'):
+                                st['nextIndex'] = t  # (not an ending to head for: the Council's 50, given up on)
+                    elif ts and not st.get('next') and st.get('nextIndex') is None:
+                        st.setdefault('then', [ts[-1]])
+
+
+_CMP_LINE = re.compile(r'(?<![\w>."])"?([A-Za-z_]\w*)"?\s*(==|>=|>|=)\s*(\d+)')
+_CMP_OP = {'==': 48, '=': 48, '>=': 51, '>': 50}
+_NOT_YET = {48: 49, 51: 52, 50: 53}  # (the condition on the step: until it holds)
+
+
+def _journal_lines(text):
+    """(quest, stage, the conditions of the ifs it is inside) for each Journal line of a script."""
+    out, conds = [], []
+    for raw in text.splitlines():
+        line = strip_comment(raw).strip()
+        word = line.split(None, 1)[0].lower() if line else ''
+        m = _IF_LINE.match(line)
+        if m and m.group(1).lower() == 'if':
+            conds.append(m.group(2))
+        elif m and conds:
+            conds[-1] = m.group(2)
+        elif word == 'else' and conds:
+            conds[-1] = ''
+        elif word == 'endif' and conds:
+            conds.pop()
+        for qid, n in result_stages(line):
+            out.append((qid, n, list(conds)))
+    return out
+
+
+def settled_steps(world, quests):
+    """A stage a script writes once it has written each of some other quests (its own variables keeping count): the
+    steps are those quests', every one needed (all), each until its quest has an entry. The Grand Council's 20 is
+    written once OR_Ves_GCChecker has had each Great House pledge (its quest at 10) or withdraw (5); a House pledges
+    once two of its demands are granted, the answers to "present their demands" that add to OR_RedSup, OR_HlaSup and
+    OR_TelSup (0.7.11). The steps come from the answers that add to or set what the script waits on for the
+    quest's highest entry; failing those, from that entry's own ways."""
+    topic_name = {did: d['name'] for did, d in world.dials.items()}
+    for qid, q in quests.items():
+        for s, st in q['stages'].items():
+            blocks = st['requirements']
+            if not blocks or not all(all(r.get('type') in ('SCR', 'JX') for r in blk) for blk in blocks):
+                continue
+            sids = {r.get('script') for blk in blocks for r in blk if r.get('type') == 'SCR'}
+            if len(sids) != 1:
+                continue
+            text = world.scripts.get(next(iter(sids))) or ''
+            declared = {x.lower() for x in DECL_RE.findall(text)}
+            lines = _journal_lines(text)
+            mine = [c for qq, n, c in lines if qq == qid and n == s]
+            if not mine or any(g.lower() not in declared for c in mine[0] for g, _, _ in _CMP_LINE.findall(c)):
+                continue
+            others = {}
+            for qq, n, c in lines:
+                if qq != qid and qq in quests:
+                    others.setdefault(qq, []).append((n, c))
+            if not others or not mine[0]:
+                continue
+            new = []
+            for oq, found in sorted(others.items()):
+                low = min(n for n, _ in found)
+                top = max(n for n, _ in found)
+                until = {'type': 'JX', 'operator': 52, 'value': float(low), 'variable': oq, 'object': 'player'}
+                got = []
+                for n, conds in found:
+                    if n != top:
+                        continue
+                    for c in conds:
+                        for g, op, v in _CMP_LINE.findall(c):
+                            g = g.lower()
+                            if g in declared or g in ENGINE_GLOBALS:
+                                continue
+                            v = int(v)
+                            if op in ('==', '='):
+                                setter = re.compile(r'\bset\s+' + re.escape(g) + r'\s+to\s+' + str(v) + r'\b', re.I)
+                            else:
+                                setter = re.compile(r'\bset\s+' + re.escape(g) + r'\s+to\s*\(?\s*' + re.escape(g)
+                                                    + r'\s*\+\s*1\b', re.I)
+                            for did, d in world.dials.items():
+                                if d.get('type') == 4:
+                                    continue
+                                for i in d['infos'].values():
+                                    if not setter.search(i.get('result') or '') or not i.get('actor'):
+                                        continue
+                                    topic = '#dia: ' + topic_name[did]
+                                    blk = [{'type': 'DIA', 'operator': 48, 'variable': topic},
+                                           {'type': 'ACT', 'operator': 48, 'variable': topic, 'object': i['actor']},
+                                           {'type': 'GV', 'operator': _NOT_YET[_CMP_OP[op]], 'variable': g,
+                                            'value': float(v)}, dict(until)]
+                                    if blk not in got:
+                                        got.append(blk)
+                if not got:
+                    for blk in quests[oq]['stages'].get(top, {}).get('requirements') or []:
+                        if not any(r.get('type') == 'SCR' for r in blk):
+                            got.append([dict(r) for r in blk] + [dict(until)])
+                if not got:
+                    new = []
+                    break
+                new.extend(got)
+            if new:
+                st['requirements'] = new
+                if len(others) > 1:
+                    st['all'] = True
+
+
 def build(world):
     quests = {}
     for did, d in world.dials.items():
@@ -1650,6 +1802,8 @@ def build(world):
     mark_failures(quests)
     link_given(world, quests)
     flag_steps(world, quests)
+    started_scripts(world, quests)  # (before settled_steps: which stages only a script writes)
+    settled_steps(world, quests)
     skip_unwritten(world, quests)
     for q in quests.values():
         q.pop('given', None)

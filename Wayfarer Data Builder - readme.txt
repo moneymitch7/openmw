@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.10
+Wayfarer Data Builder 0.7.11
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,14 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.7.11, an answer that writes a stage and starts a script, which then writes a later stage of the same quest
+that only it writes, leads to that stage. Vedam Dren's "Let's begin" writes The Grand Council's 15 and starts the
+script that writes 20 once each Great House has settled, so the only step the journal had there was asking Galdal
+Omayn to begin the assault (The Bitter End's step, giving up on the Council). It now heads for 20, whose steps are
+each House's "present their demands" (granting two of a House's demands wins it), all of them needed, each until that
+House has pledged or withdrawn. Most of the other stages this links are waits ("It has been a day..."), and Book Club
+now sends you to the meeting. Older journals read it as well.
 
 From 0.7.10, a stage nothing writes (no answer or script has it, and the data knows no way to it) is no longer taken
 as the next stage; what follows it is. Arvesa's Trade Requests has an unused entry at 6 between Riratah's job (5) and
