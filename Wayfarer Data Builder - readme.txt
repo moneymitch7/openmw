@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.9
+Wayfarer Data Builder 0.7.10
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,13 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.7.10, a stage nothing writes (no answer or script has it, and the data knows no way to it) is no longer taken
+as the next stage; what follows it is. Arvesa's Trade Requests has an unused entry at 6 between Riratah's job (5) and
+having the four lists (10), so the journal had no step there. And a stage a script writes once some globals are set,
+each set by someone's answer ("Set OR_TR1 to 1" as Tytus Drateri hands over his list), now has those answers as its
+steps, each until its global is set, all of them needed ("all"; Wayfarer's Journal 0.9.22 joins them with "and"). A
+global's starting value isn't such a step: Book Club writes 35 when the meeting is missed, its state still 0.
 
 From 0.7.9, the output also has wj_doors: the doors into interiors in each outside cell, where they stand and where
 they lead. Wayfarer's Journal 0.9.22 reads its map's and compass's doors from it, so the game no longer reads in each

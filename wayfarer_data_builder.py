@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.9'
+VERSION = '0.7.10'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -1330,6 +1330,132 @@ def link_given(world, quests):
             st['then'] = wants[:1]  # (not 'next': the journal takes no next stage below the one the quest is at)
 
 
+def skip_unwritten(world, quests):
+    """A stage nothing writes, with nothing known to lead to it, isn't the next stage: what follows it is. Riratah's
+    Trade Requests (Arvesa - An Armiger's Tale) has an entry at 6 that no answer or script writes, and the stage
+    after 5 was taken to be 6, so the journal had no step until the lists were in (0.7.10). Whole quests no one can
+    be in (cut ones) are left as they are: nothing points into them from a stage that is written."""
+    written = set()
+    for text in world.scripts.values():
+        written.update(result_stages(text))
+    for d in world.dials.values():
+        for i in d['infos'].values():
+            written.update(result_stages(i.get('result') or ''))
+    for qid, q in quests.items():
+        st_all = q['stages']
+        dead = {s for s, st in st_all.items() if s > 0 and not st['requirements'] and (qid, s) not in written}
+        if not dead or all(s in dead for s in st_all if s > 0):
+            continue
+
+        def onward(s, seen):
+            if s not in dead:
+                return [s]
+            if s in seen:
+                return []
+            seen.add(s)
+            out = []
+            nxt = list(st_all[s].get('next') or [])
+            if st_all[s].get('nextIndex') is not None and st_all[s]['nextIndex'] not in nxt:
+                nxt.insert(0, st_all[s]['nextIndex'])
+            for n in nxt:
+                for m in onward(n, seen):
+                    if m not in out:
+                        out.append(m)
+            return out
+        for s, st in st_all.items():
+            if s in dead or not (st.get('next') or st.get('nextIndex') is not None):
+                continue
+            # (one with nothing written after it either stays: the journal still has nothing to say there, rather
+            # than taking the next stage up, which may be another branch - What about the Thieves Guild? at 10)
+            nxt = []
+            for n in st.get('next') or []:
+                after = [m for m in onward(n, set()) if m != s] or [n]
+                for m in after:
+                    if m not in nxt:
+                        nxt.append(m)
+            ni = st.get('nextIndex')
+            if ni in dead:
+                after = [m for m in onward(ni, set()) if m != s]
+                ni = after[0] if after else ni
+            if st.get('next') or nxt:
+                st['next'] = nxt
+            if ni is None:
+                st.pop('nextIndex', None)
+            else:
+                st['nextIndex'] = ni
+
+
+_IF_LINE = re.compile(r'^\s*(if|elseif)\b(.*)$', re.I)
+_FLAG_CMP = re.compile(r'(?<![\w>."])"?([A-Za-z_]\w*)"?\s*(==|=)\s*(\d+)')
+
+
+def flag_steps(world, quests):
+    """A stage a script writes once some globals are set, each set by answers (Set X to 1 in a reply): those answers
+    are its steps, each one until its global is set (a GV condition), and every one is needed ('all'). Riratah's Trade
+    Requests: a script writes 10 once OR_TR1 to OR_TR4 are set, which Tytus Drateri, Balahen Drolis, Llevena Sendas
+    and Vadla Guls set as they hand over their lists, and the journal had nothing to say until then (0.7.10)."""
+    topic_name = {did: d['name'] for did, d in world.dials.items()}
+    for qid, q in quests.items():
+        for s, st in q['stages'].items():
+            blocks = st['requirements']
+            if not blocks or not all(all(r.get('type') in ('SCR', 'JX') for r in blk) for blk in blocks):
+                continue
+            sids = {r.get('script') for blk in blocks for r in blk if r.get('type') == 'SCR'}
+            if len(sids) != 1:
+                continue
+            sid = next(iter(sids))
+            text = world.scripts.get(sid) or ''
+            declared = {x.lower() for x in DECL_RE.findall(text)}
+            flags, conds = [], []
+            for raw in text.splitlines():
+                line = strip_comment(raw).strip()
+                word = line.split(None, 1)[0].lower() if line else ''
+                m = _IF_LINE.match(line)
+                if m and m.group(1).lower() == 'if':
+                    conds.append(m.group(2))
+                elif m and conds:
+                    conds[-1] = m.group(2)
+                elif word == 'else' and conds:
+                    conds[-1] = ''
+                elif word == 'endif' and conds:
+                    conds.pop()
+                if (qid, s) in set(result_stages(line)):
+                    for c in conds:
+                        for g, _, v in _FLAG_CMP.findall(c):
+                            if (g.lower(), int(v)) not in flags:
+                                flags.append((g.lower(), int(v)))
+            # (a global's own starting value isn't something set: Book Club writes 35 when the meeting is missed,
+            # its state still 0)
+            if not flags or any(g in declared or g in ENGINE_GLOBALS or v == 0 for g, v in flags):
+                continue
+            new, ok = [], True
+            for g, v in flags:
+                setter = re.compile(r'\bset\s+' + re.escape(g) + r'\s+to\s+' + str(v) + r'\b', re.I)
+                if any(setter.search(t) for t in world.scripts.values()):
+                    ok = False  # (a script sets it too: not only the answers)
+                    break
+                who = []
+                for did, d in world.dials.items():
+                    if d.get('type') == 4:
+                        continue
+                    for i in d['infos'].values():
+                        if setter.search(i.get('result') or '') and i.get('actor') and (did, i['actor']) not in who:
+                            who.append((did, i['actor']))
+                if not who:
+                    ok = False
+                    break
+                jx = [dict(r) for blk in blocks[:1] for r in blk if r.get('type') == 'JX']
+                for did, actor in who:
+                    topic = '#dia: ' + topic_name[did]
+                    new.append([{'type': 'DIA', 'operator': 48, 'variable': topic},
+                                {'type': 'ACT', 'operator': 48, 'variable': topic, 'object': actor},
+                                {'type': 'GV', 'operator': 49, 'variable': g, 'value': float(v)}] + jx)
+            if ok and new:
+                st['requirements'] = new
+                if len(flags) > 1:
+                    st['all'] = True
+
+
 def build(world):
     quests = {}
     for did, d in world.dials.items():
@@ -1523,6 +1649,8 @@ def build(world):
     drop_harder_ways(quests)  # (after: only what is shown, not what can follow)
     mark_failures(quests)
     link_given(world, quests)
+    flag_steps(world, quests)
+    skip_unwritten(world, quests)
     for q in quests.values():
         q.pop('given', None)
         q.pop('_blocked', None)
@@ -3350,6 +3478,8 @@ def write_output(world, quests, out_dir, files):
                 s['finished'] = True
             if st.get('then'):
                 s['then'] = st['then']  # (0.7.9: a lower stage that follows this one; see link_given)
+            if st.get('all'):
+                s['all'] = True  # (0.7.10: every way into it is needed, not any one; see flag_steps)
             if st.get('end'):
                 s['end'] = True  # an outcome nothing follows, though the quest isn't marked finished
             if st.get('failed'):
