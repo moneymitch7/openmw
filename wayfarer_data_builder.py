@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.7'
+VERSION = '0.7.8'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -2546,7 +2546,16 @@ def spawn_sources(world, ids):
                     lst.append((placer, place))
 
         for sid, text in world.scripts.items():
-            if 'place' not in text.lower():
+            low = text.lower()
+            if 'additem' in low:
+                # an item a thing's own script hands you (from 0.7.8): where that thing is. With Cutting Room Floor's
+                # Dagoth Unholy Trinity, Dagoth Vemyn carries a false Sunder and the ash statue of Sunder in the Hall
+                # of Torque gives you the real one, which lies nowhere else.
+                for raw in text.splitlines():
+                    for a, b in GIVE_RE.findall(strip_comment(raw)):
+                        for h in by_script.get(sid, []):
+                            note(pick(a, b).lower(), h, ('given', None))
+            if 'place' not in low:
                 continue
             for oid, ref, place in spawns_in(text):
                 if place[0] == 'at' and place[1]:
@@ -3292,7 +3301,8 @@ def write_output(world, quests, out_dir, files):
                 given.update(pick(a, b).lower() for a, b in GIVE_RE.findall(strip_comment(line)))
     all_keys = {k for keys in gates.values() for k in keys}
     key_holders = holders_of(world, all_keys)
-    spawned_keys = spawn_sources(world, all_keys)
+    spawned_keys = {k for k, srcs in spawn_sources(world, all_keys).items()
+                    if any(place[0] != 'given' for _, place in srcs)}  # (not one a script hands you)
     to_have = {k for k in all_keys if k in given or k in placed or k in spawned_keys
                or any(world.objects.get(h, {}).get('type') != 'NPC_' for h in key_holders.get(k, ()))}
     for lst in placed.values():
@@ -3346,7 +3356,12 @@ def write_output(world, quests, out_dir, files):
         elif oid in spawned:
             # placed nowhere: where whatever places it is (or the place the line names)
             ps = []
-            for placer, place in spawned[oid]:
+            sources = spawned[oid]
+            if oid in links or any(place[0] != 'given' for _, place in sources):
+                # (where a script hands it over only when nothing else has it: the Museum of Artifacts' cases give
+                # back what you've donated, which isn't where to look for the Boots of Blinding Speed)
+                sources = [(placer, place) for placer, place in sources if place[0] != 'given']
+            for placer, place in sources:
                 if place[0] == 'at' and place[1]:
                     ps.append({'pos': [round(v, 2) for v in place[2]], 'name': place[1]})
                     continue

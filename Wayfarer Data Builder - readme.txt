@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.7
+Wayfarer Data Builder 0.7.8
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,11 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.7.8, an item that something's own script hands you, and that nothing else places or carries, is looked for
+where that thing is. With Cutting Room Floor's Dagoth Unholy Trinity, Dagoth Vemyn carries a false Sunder and the ash
+statue of Sunder in the Hall of Torque gives the real one, so after Keening the journal now sends you to Vemynal.
+(Not for keys, and not for what someone already carries: the Museum of Artifacts' cases give back what you donated.)
 
 From 0.7.7, everywhere a script or an answer moves someone to is kept (one entry per place), not only the first
 three. A companion is moved to dozens of places: Arvesa to 42, and the first three missed her quarters in Sehren, so
