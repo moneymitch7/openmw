@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.8'
+VERSION = '0.7.9'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -378,6 +378,10 @@ class World:
                 else:
                     door['src'] = cell_name.lower() if interior else None
                     door['obj'] = ref_obj
+                    # (where it stands, for the journal's map: an outside cell's doors without reading the cell in game)
+                    door['pos'] = ref_pos
+                    door['grid'] = None if interior else grid
+                    door['town'] = '' if interior else cell_name
                     self.doors[ref_key] = door
                 if ref_deleted:
                     if ref_key in self.refs:
@@ -415,6 +419,7 @@ class World:
                         door = {'dest': None, 'lock': 0, 'key': None}
                     elif sname == b'DNAM' and door is not None:
                         door['dest'] = zstr(sdata).lower()
+                        door['destName'] = zstr(sdata)
                     elif sname == b'FLTV' and door is not None and len(sdata) >= 4:
                         door['lock'] = struct.unpack_from('<i', sdata)[0]
                     elif sname == b'KNAM' and door is not None:
@@ -1275,6 +1280,56 @@ def merge_escorts(quests, world):
                 blocks.remove(blk)
 
 
+_IF_RE = re.compile(r'^\s*(if|elseif)\b(.*)$', re.I)
+_JOURNAL_IS = re.compile(r'getjournalindex\s*,?\s*' + ID + r'\s*(==|>=|=)\s*(\d+)', re.I)
+
+
+def given_at(world):
+    """(quest, stage, item) for each item a script hands you (player->AddItem) inside an if that wants a quest at a
+    stage (GetJournalIndex == or >=): the ash statue of Sunder in Cutting Room Floor's Dagoth Unholy Trinity gives
+    the real Sunder once The Citadels of the Sixth House is at the false Sunder (20)."""
+    out = set()
+    for text in world.scripts.values():
+        low = text.lower()
+        if 'additem' not in low or 'getjournalindex' not in low:
+            continue
+        conds = []
+        for raw in text.splitlines():
+            line = strip_comment(raw).strip()
+            word = line.split(None, 1)[0].lower() if line else ''
+            m = _IF_RE.match(line)
+            if m and m.group(1).lower() == 'if':
+                conds.append(m.group(2))
+            elif m and conds:
+                conds[-1] = m.group(2)
+            elif word == 'else' and conds:
+                conds[-1] = ''
+            elif word == 'endif' and conds:
+                conds.pop()
+            for a, b in GIVE_RE.findall(line):
+                for c in conds:
+                    for qa, qb, _, n in _JOURNAL_IS.findall(c):
+                        out.add((pick(qa, qb).lower(), int(n), pick(a, b).lower()))
+    return out
+
+
+def link_given(world, quests):
+    """A stage nothing follows in the data, where a script then hands you an item a later step of the same quest
+    wants (given_at): that step comes next. The Citadels' false Sunder (20) is followed by the real Sunder (15),
+    which the ash statue in Vemynal, Hall of Torque gives; until 0.7.9 the journal showed nothing there, and with
+    "last entry means done" it called the quest finished, 20 being its highest entry."""
+    for qid, n, item in sorted(given_at(world)):
+        q = quests.get(qid)
+        st = q and q['stages'].get(n)
+        if not st or st.get('next') or st.get('finished') or st.get('end'):
+            continue
+        wants = [m for m, other in sorted(q['stages'].items()) if m != n and any(
+            r.get('type') in ('DIS', 'IX', 'ITEM') and (r.get('variable') or '').lower() == item
+            for blk in other['requirements'] for r in blk)]
+        if wants:
+            st['then'] = wants[:1]  # (not 'next': the journal takes no next stage below the one the quest is at)
+
+
 def build(world):
     quests = {}
     for did, d in world.dials.items():
@@ -1467,6 +1522,7 @@ def build(world):
     link_sex_siblings(quests)
     drop_harder_ways(quests)  # (after: only what is shown, not what can follow)
     mark_failures(quests)
+    link_given(world, quests)
     for q in quests.values():
         q.pop('given', None)
         q.pop('_blocked', None)
@@ -3065,6 +3121,35 @@ def write_talks(out_dir, talks):
             f.write('\n}\n')
 
 
+def write_doors(out_dir, world):
+    """The doors into interiors in each outside cell, for the journal's map and compass (0.7.9), a Lua file per bucket
+    of the cell's "gx,gy" (wj_doors/b00.lua and on): { ["gx,gy"] = { {x, y, z, full, name, id, from} } }. Without
+    them the journal has the game read in each outside cell the map shows to find its doors: 10 to 54 ms a cell.
+    A cell with no such doors isn't listed (the journal takes a bucket's missing cell as none)."""
+    cells = {}
+    for door in world.doors.values():
+        if not door or door.get('grid') is None or not door.get('dest') or not door.get('pos'):
+            continue
+        full = door.get('destName') or door['dest']
+        m = re.search(r',\s*(.+)$', full)
+        x, y, z = door['pos']
+        cells.setdefault('%d,%d' % door['grid'], []).append({
+            'x': round(x, 1), 'y': round(y, 1), 'z': round(z, 1), 'full': full, 'name': m.group(1) if m else full,
+            'id': full, 'from': door.get('town') or ''})
+    folder = os.path.join(out_dir, 'wj_doors')
+    os.makedirs(folder, exist_ok=True)
+    buckets = [[] for _ in range(TALK_BUCKETS)]
+    for key in sorted(cells):
+        lst = sorted(cells[key], key=lambda d: (d['x'], d['y'], d['full']))
+        buckets[journal_bucket(key)].append(f'[{_lua(key)}]={_lua(lst)}')
+    for i, entries in enumerate(buckets):
+        with open(os.path.join(folder, f'b{i:02d}.lua'), 'w', encoding='ascii') as f:
+            f.write('-- Wayfarer Data Builder ' + VERSION + ': doors into interiors for Wayfarer\'s Journal\nreturn {\n')
+            f.write(',\n'.join(entries))
+            f.write('\n}\n')
+    return sum(len(v) for v in cells.values())
+
+
 _TOPIC_WORD = re.compile(r"[a-z0-9'\-]+")
 _TOPIC_WORD_CASED = re.compile(r"[A-Za-z0-9'\-]+")  # the same words, in the line's own letters
 
@@ -3263,6 +3348,8 @@ def write_output(world, quests, out_dir, files):
                 s['nextIndex'] = st['nextIndex']
             if st.get('finished'):
                 s['finished'] = True
+            if st.get('then'):
+                s['then'] = st['then']  # (0.7.9: a lower stage that follows this one; see link_given)
             if st.get('end'):
                 s['end'] = True  # an outcome nothing follows, though the quest isn't marked finished
             if st.get('failed'):
@@ -3401,6 +3488,7 @@ def write_output(world, quests, out_dir, files):
 
     dump('quests.yaml', qout)
     write_talks(out_dir, talk_data(world, set(qout)))
+    write_doors(out_dir, world)
     dump('travel.yaml', tout)
     dump('questObjects.yaml', oout)
     dump('info.yaml', {'version': 8, 'time': int(time.time()), 'format': 'yaml', 'generator':

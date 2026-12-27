@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.8
+Wayfarer Data Builder 0.7.9
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -70,6 +70,13 @@ ask about a topic you know, and you learn one when a line you're shown names it 
 Journal 0.9.8 hides those steps until then (Andreas Tucca and the artifact of chaos, which only the Artist names; Brevel
 and the hell of a mess, which his greeting at the end says), unless the topic is in your journal already. Unsure
 counts as heard. Older Wayfarer's Journal versions ignore it.
+
+From 0.7.9, the output also has wj_doors: the doors into interiors in each outside cell, where they stand and where
+they lead. Wayfarer's Journal 0.9.22 reads its map's and compass's doors from it, so the game no longer reads in each
+outside cell the map shows (10 to 54 ms a cell). And a stage the data gives nothing after, where a script then hands
+you an item a lower stage of the same quest wants, now leads to that stage ("then"): The Citadels of the Sixth House's
+false Sunder (20) is followed by the real one (15) from the ash statue in Vemynal, Hall of Torque, where the journal
+showed no step and, with "last entry means done", called the quest finished. Older journals ignore both.
 
 From 0.7.8, an item that something's own script hands you, and that nothing else places or carries, is looked for
 where that thing is. With Cutting Room Floor's Dagoth Unholy Trinity, Dagoth Vemyn carries a false Sunder and the ash
