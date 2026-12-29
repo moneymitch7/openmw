@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.11
+Wayfarer Data Builder 0.7.12
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -78,6 +78,13 @@ Omayn to begin the assault (The Bitter End's step, giving up on the Council). It
 each House's "present their demands" (granting two of a House's demands wins it), all of them needed, each until that
 House has pledged or withdrawn. Most of the other stages this links are waits ("It has been a day..."), and Book Club
 now sends you to the meeting. Older journals read it as well.
+
+From 0.7.12, an answer to a numbered choice is only taken as asked by a line of another mod, said by anyone, when
+nothing closer asks it: the speaker's own lines and its own mod's come first, then the files its mod builds on. The
+game matches answers to choices by number, and many mods' greetings for anyone offer a Choice 1, so a line of Tel
+Uvirith's for once Irarak is dead counted as asking Arvesa's dying words after Dagoth Ur, and the journal showed
+speaking with her in his citadel before Dagoth Ur was dead. It now shows what comes first (asking Dagoth Ur about
+final questions). Some 30 quests lose a step that only such a line led to. Older journals read it as well.
 
 From 0.7.10, a stage nothing writes (no answer or script has it, and the data knows no way to it) is no longer taken
 as the next stage; what follows it is. Arvesa's Trade Requests has an unused entry at 6 between Riratah's job (5) and

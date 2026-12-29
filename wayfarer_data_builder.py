@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.11'
+VERSION = '0.7.12'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -3221,6 +3221,11 @@ def talk_data(world, quest_ids):
                     adv.setdefault(q, []).append((info, n))
     parts_cache = {}
 
+    def related(a, b):
+        """lines of one file, or of a file and one of its masters"""
+        fa, fb = a.get('file'), b.get('file')
+        return (fa == fb or fb in world.file_masters.get(fa, ()) or fa in world.file_masters.get(fb, ()))
+
     def parts(info, sp):
         key = (info['id'], info['_t'], (sp or {}).get('id'))
         r = parts_cache.get(key)
@@ -3278,9 +3283,19 @@ def talk_data(world, quest_ids):
             talks.append(entry)
             c = info['_choice']
             if c is not None:
-                for p in offers.get((info['_t'], c), ()):
-                    if p is info or (p.get('actor') and sp is not None and p['actor'] != sp['id']):
-                        continue
+                # (the questions closest to it, when there are any: the speaker's own and its own mod's lines, else
+                # the files its mod builds on, else any. An answer isn't asked by another mod's line for anyone that
+                # happens to offer the same number: Arvesa's dying words after Dagoth Ur answer her own "[Continue.]",
+                # not a Tel Uvirith greeting with a Choice 1 for once Irarak is dead, which made them look open before
+                # Dagoth Ur was)
+                asks = [p for p in offers.get((info['_t'], c), ())
+                        if p is not info and not (p.get('actor') and sp is not None and p['actor'] != sp['id'])]
+                for near in (lambda p: bool(p.get('actor')) or p.get('file') == info.get('file'),
+                             lambda p: related(p, info)):
+                    if any(near(p) for p in asks):
+                        asks = [p for p in asks if near(p)]
+                        break
+                for p in asks:
                     for pq, pn in p['_sets']:
                         if pq == q and pn not in entry[4]:
                             entry[4].append(pn)  # the conversation that sets this stage asks the question
