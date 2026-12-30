@@ -1,4 +1,4 @@
-Wayfarer Data Builder 0.7.12
+Wayfarer Data Builder 0.7.13
 ===========================
 
 Makes the quest data for Wayfarer's Journal from your own load order: for each quest and stage, who to talk to
@@ -78,6 +78,15 @@ Omayn to begin the assault (The Bitter End's step, giving up on the Council). It
 each House's "present their demands" (granting two of a House's demands wins it), all of them needed, each until that
 House has pledged or withdrawn. Most of the other stages this links are waits ("It has been a day..."), and Book Club
 now sends you to the meeting. Older journals read it as well.
+
+From 0.7.13, a stage written by a script that no object carries, which the scripts of placed objects start, is
+reached where those objects are, under the conditions they start it on; and when they wait on a global one object's
+script sets, at that object. The Citadels of the Sixth House's 20 is written by EndGame, which the detectors in
+Akulakhan's Chamber start once HeartDestroyed is set, which the Heart of Lorkhan sets when struck. Nothing led there, so
+after Dagoth Ur's final questions the journal went straight to Azura, who only appears afterwards, and sent you to the
+empty spot where she will stand. It now sends you to the Heart of Lorkhan. Only a script that writes its one stage as
+soon as it runs counts (not a timer, a watch for a death, or a mod's skip of the main quest), and not one an item
+starts. Older journals read it as well.
 
 From 0.7.12, an answer to a numbered choice is only taken as asked by a line of another mod, said by anyone, when
 nothing closer asks it: the speaker's own lines and its own mod's come first, then the files its mod builds on. The

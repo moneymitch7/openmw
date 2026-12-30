@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-VERSION = '0.7.12'
+VERSION = '0.7.13'
 
 ITEM_TYPES = {b'ALCH', b'APPA', b'ARMO', b'BOOK', b'CLOT', b'INGR', b'LIGH', b'LOCK', b'MISC', b'PROB', b'REPA',
               b'WEAP'}
@@ -631,6 +631,61 @@ def script_sources(text, owner):
                 reqs.extend(parse_conditions(c, owner))
             out.append((quest, stage, reqs))
     return out
+
+
+def _journal_outright(text):
+    """Whether every Journal line of a script is outside any if, with no return before it: written as soon as the
+    script runs (not once the player has left a house: Tamriel Rebuilt's Ruma Soanix)."""
+    depth, seen = 0, False
+    for raw in text.splitlines():
+        low = strip_comment(raw).strip().lower()
+        if low.startswith('if') and (len(low) == 2 or not low[2].isalnum()):
+            depth += 1
+        elif low.startswith('endif'):
+            depth = max(0, depth - 1)
+        elif low == 'return' or low.startswith('return '):
+            if not seen:
+                return False
+        elif JOURNAL_RE.search(low):
+            if depth:
+                return False
+            seen = True
+    return seen
+
+
+def script_starts(text, owner):
+    """(started script, requirements) for each StartScript in a script, with the conditions of the ifs around it."""
+    out = []
+    stack = []
+    for raw in text.splitlines():
+        line = strip_comment(raw).strip()
+        if not line:
+            continue
+        low = line.lower()
+        if low.startswith('if') and (len(low) == 2 or not low[2].isalnum()):
+            stack.append(line[2:])
+            continue
+        if low.startswith('elseif') and (len(low) == 6 or not low[6].isalnum()):
+            if stack:
+                stack[-1] = line[6:]
+            continue
+        if low == 'else' or low.startswith('else ') or low.startswith('else;'):
+            if stack:
+                stack[-1] = ''
+            continue
+        if low.startswith('endif'):
+            if stack:
+                stack.pop()
+            continue
+        for m in START_RE.finditer(line):
+            reqs = []
+            for c in stack:
+                reqs.extend(parse_conditions(c, owner))
+            out.append((pick(m.group(1), m.group(2)).lower(), reqs, [c for c in stack if c]))
+    return out
+
+
+_BARE_CMP = re.compile(r'^\s*\(?\s*"?([A-Za-z_]\w*)"?\s*(==|>=|>|=)\s*(\d+)\s*\)?\s*$')
 
 
 ACTOR_NAMES = {}  # object id -> its name, for _met_in_passing
@@ -1714,11 +1769,51 @@ def build(world):
                     else:
                         reqs.append(r)
                 add_source(quest, stage, reqs)
+    # A script on no object that only the scripts of objects start: where those are, under the conditions they start it
+    # (plain Morrowind's EndGame, which writes The Citadels of the Sixth House's 20 once the Heart of Lorkhan is struck,
+    # started by the detectors in Akulakhan's Chamber; nothing led there, so the step after Dagoth Ur's final questions
+    # was Azura, who only appears after; 0.7.13). Not one a conversation starts: an answer is its step (started_scripts).
+    by_talk = {pick(m.group(1), m.group(2)).lower() for d in world.dials.values() for i in d['infos'].values()
+               for m in START_RE.finditer(i.get('result') or '')}
+    started_by = {}
+    for ssid, stext in world.scripts.items():
+        if 'startscript' not in stext.lower():
+            continue
+        objs = owners.get(ssid)
+        for started, sreqs, conds in script_starts(stext, objs[0] if objs else None):
+            # a global the start waits on, that one object's script sets: where that is done is the place (the Heart of
+            # Lorkhan, struck until HeartDestroyed; the detectors only notice you've left it)
+            for c in conds:
+                m = _BARE_CMP.match(c)
+                if m and m.group(1).lower() in setters:
+                    got = resolve_variable(world, owners, setters, {
+                        'type': 'VAR', 'operator': _CMP_OP[m.group(2)], 'value': float(m.group(3)),
+                        'variable': m.group(1).lower()})
+                    if got:
+                        sreqs = [r for r in sreqs if r['type'] != 'DIS'] + got
+            started_by.setdefault(started, []).append((ssid, objs, sreqs))
     for sid, text in world.scripts.items():
         if 'journal' not in text.lower():
             continue
         note_given(quests, text)
         objs = owners.get(sid) or [None]
+        starts = started_by.get(sid) or []
+        written = script_sources(text, None)
+        if (not owners.get(sid) and sid not in by_talk and starts and all(o for _, o, _ in starts)
+                and len(written) == 1 and _journal_outright(text)
+                and not any((world.objects.get(x) or {}).get('type', '').encode() in ITEM_TYPES
+                            for _, o, _ in starts for x in o)):
+            # (only a script that, started, writes that one stage outright, outside any if: one that goes on watching
+            # for something (a timer, a death), or that writes many quests at once (a mod's skip of the main quest), is
+            # as before; and only from things that stay where they are: an item's script runs wherever it is carried,
+            # so being near where it was placed isn't the step (Project Cyrodiil's ring smashed for Sielle Eumand))
+            for quest, stage, reqs in written:
+                for ssid, sobjs, sreqs in starts[:2]:
+                    near = sreqs if any(r['type'] in ('DIS', 'DX', 'IX', 'PCL', 'CNT') for r in sreqs) else \
+                        sreqs + [{'type': 'DIS', 'variable': sobjs[0], 'operator': 52, 'value': 300.0}]
+                    add_source(quest, stage, [{'type': 'SCR', 'operator': 48, 'variable': sid, 'script': sid}]
+                               + near + reqs)
+            continue
         # the people and creatures carrying the script, for a note it writes at their death ("I have slain one of the
         # war-loving Erabenimsun"): whether that death is one the quest of the same name wants, or one that spoils it
         carriers = sorted(o for o in owners.get(sid) or []
